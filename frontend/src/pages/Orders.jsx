@@ -10,6 +10,11 @@ import OrderDetailModal from '../components/orders/OrderDetailModal';
 import ConfirmDialog from '../components/ui/ConfirmDialog';
 import Pagination from '../components/ui/Pagination';
 import { EmptyState, PageHeader, TableSkeleton } from '../components/ui/misc';
+<<<<<<< HEAD
+=======
+import { PrintButton, PrintReport } from '../components/ui/PrintReport';
+import KitchenOrders from './KitchenOrders';
+>>>>>>> 6ec5001 (Updated project files)
 
 const STATUSES = [{ value: 'Placed', label: 'Pending' }, { value: 'Preparing', label: 'Preparing' }, { value: 'Ready', label: 'Ready' }, { value: 'Completed', label: 'Completed' }, { value: 'Cancelled', label: 'Cancelled' }];
 const SELECT = { Placed: 'bg-sky-50 text-sky-700', Preparing: 'bg-amber-50 text-amber-700', Ready: 'bg-violet-50 text-violet-700', Completed: 'bg-emerald-50 text-emerald-700', Cancelled: 'bg-red-50 text-red-700' };
@@ -20,6 +25,7 @@ export default function Orders() {
   const toast = useToast();
   const loading = useFakeLoad();
   const [params] = useSearchParams();
+  const kitchenView = params.get('mode') === 'kitchen';
   const [q, setQ] = useState(params.get('q') || '');
   useEffect(() => setQ(params.get('q') || ''), [params]);
   const [status, setStatus] = useState('All'); const [branch, setBranch] = useState('All');
@@ -31,6 +37,15 @@ export default function Orders() {
   const pg = usePagination(list, 8);
   const viewing = orders.find((o) => o.id === viewId);
   const bName = (id) => branches.find((b) => b.id === id)?.short;
+<<<<<<< HEAD
+=======
+  const reportBranch = branch === 'All' ? 'All authorized branches' : branches.find((item) => item.id === branch)?.name || 'Selected branch';
+  const orderDates = list.map((order) => new Date(order.date)).filter((date) => !Number.isNaN(date.getTime())).sort((a, b) => a - b);
+  const orderPeriod = orderDates.length
+    ? `${orderDates[0].toLocaleDateString('en-IN')} – ${orderDates[orderDates.length - 1].toLocaleDateString('en-IN')}`
+    : 'No orders in the selected filters';
+  if (kitchenView) return <KitchenOrders />;
+>>>>>>> 6ec5001 (Updated project files)
 
   const change = (o, s) => {
     if (s === 'Cancelled') { setCancel(o); return; }
@@ -40,7 +55,11 @@ export default function Orders() {
 
   return (
     <>
+<<<<<<< HEAD
       <PageHeader title="Order Management" subtitle="Track and manage orders across your outlets" actions={<button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> Create new order</button>} />
+=======
+      <PageHeader title={kitchenView ? 'Kitchen Order Management' : 'Order Management'} subtitle={kitchenView ? 'Review incoming orders and update kitchen progress' : 'Track and manage orders across your outlets'} actions={<><PrintButton targetId="orders-print-report" /><button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} /> Create new order</button></>} />
+>>>>>>> 6ec5001 (Updated project files)
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
         {STATUSES.map(({ value, label }) => { const c = orders.filter((o) => ids.includes(o.branchId) && o.status === value).length; return (
           <button key={value} onClick={() => setStatus(status === value ? 'All' : value)} className={`card p-3 text-left transition hover:shadow-md ${status === value ? 'ring-2 ring-brand-500' : ''}`}><p className="text-xl font-bold">{c}</p><p className="text-xs text-slate-500">{label}</p></button>); })}

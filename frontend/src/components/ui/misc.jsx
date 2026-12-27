@@ -1,3 +1,4 @@
+import { cloneElement, isValidElement, useId } from 'react';
 import { SearchX } from 'lucide-react';
 
 export function PageHeader({ title, subtitle, actions }) {
@@ -9,7 +10,11 @@ export function PageHeader({ title, subtitle, actions }) {
   );
 }
 export function Field({ label, error, children, className = '' }) {
-  return <div className={className}><label className="label">{label}</label>{children}{error && <p className="mt-1 text-xs text-red-600">{error}</p>}</div>;
+  const generatedId = useId();
+  const isControl = isValidElement(children) && ['input', 'select', 'textarea'].includes(children.type);
+  const id = isControl ? children.props.id || generatedId : undefined;
+  const control = isControl ? cloneElement(children, { id, 'aria-invalid': error ? true : children.props['aria-invalid'] }) : children;
+  return <div className={className}><label className="label" htmlFor={id}>{label}</label>{control}{error && <p className="mt-1 text-xs text-red-600">{error}</p>}</div>;
 }
 export function Switch({ checked, onChange, disabled }) {
   return (

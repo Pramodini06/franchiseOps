@@ -28,12 +28,19 @@ export default function Branches() {
   const pg = usePagination(list, view === 'table' ? 6 : 6);
   const can = role.canManageBranches;
 
-  const save = (data) => {
-    if (form.branch) { updateBranch(form.branch.id, data); toast.success(`${data.name} updated successfully.`); }
-    else { addBranch(data); toast.success(`${data.name} added successfully.`); }
-    setForm({ open: false, branch: null });
+  const save = async (data) => {
+    try {
+      if (form.branch) { await updateBranch(form.branch.id, data); toast.success(`${data.name} updated successfully.`); }
+      else { await addBranch(data); toast.success(`${data.name} added successfully.`); }
+      setForm({ open: false, branch: null });
+    } catch (error) {
+      toast.error(error.message || 'Could not save branch.');
+    }
   };
-  const confirmDelete = () => { deleteBranch(del.id); toast.success(`${del.name} deleted.`); setDel(null); };
+  const confirmDelete = async () => {
+    try { await deleteBranch(del.id); toast.success(`${del.name} deleted.`); setDel(null); }
+    catch (error) { toast.error(error.message || 'Could not delete branch.'); }
+  };
   const Actions = ({ b }) => (
     <div className="flex items-center gap-1">
       <button className="icon-btn" title="View" onClick={() => setDetail(b)}><Eye size={16} /></button>

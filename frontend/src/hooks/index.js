@@ -27,9 +27,15 @@ export function useOutside(onClose) {
 }
 // Branches visible to the current demo role.
 export function useScope() {
-  const { role } = useAuth();
-  const { branches } = useData();
-  const scopeBranches = role.scope === 'all' ? branches : branches.filter((b) => role.scope.includes(b.id));
+  const { role, roleKey, user } = useAuth();
+  const { branches, hasLiveData } = useData();
+  const scopeBranches = roleKey === 'super_admin'
+    ? branches
+    : hasLiveData
+      ? branches
+      : roleKey === 'franchise_owner'
+        ? branches.filter((branch) => branch.franchiseOwnerId === user.id)
+        : branches.filter((branch) => role.scope.includes(branch.id));
   return { scopeBranches, ids: scopeBranches.map((b) => b.id) };
 }
 

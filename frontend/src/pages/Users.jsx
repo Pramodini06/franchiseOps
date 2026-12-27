@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import { ArrowLeftRight, Building2, CalendarClock, Clock3, Eye, Pencil, Plus, Search, Trash2, UserCheck, Users as UsersIcon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -23,13 +22,12 @@ function initials(name) {
 }
 
 export default function Users() {
-  const [searchParams, setSearchParams] = useSearchParams();
   const { user, role, roleKey } = useAuth();
   const { users, branches, addUser, updateUser, deleteUser } = useData();
   const { shifts: shiftOptions, setShifts: setShiftOptions, staffProfiles: profileFields, setStaffProfiles: setProfileFields, employeeUpdates: localUpdates, setEmployeeUpdates: setLocalUpdates, previewEmployees: localAdded, setPreviewEmployees: setLocalAdded, hiddenEmployeeIds: localRemoved, setHiddenEmployeeIds: setLocalRemoved } = useOperationsPreview();
   const { scopeBranches, ids } = useScope();
   const toast = useToast();
-  const [tab, setTab] = useState('team');
+  const [tab] = useState('accounts');
   const [query, setQuery] = useState('');
   const [branchFilter, setBranchFilter] = useState('All');
   const [designationFilter, setDesignationFilter] = useState('All');
@@ -43,16 +41,6 @@ export default function Users() {
   const canEditStaff = role.canManageStaff;
   const previewOnly = !role.canManageUsers;
 
-  useEffect(() => {
-    if (searchParams.get('new') !== '1' || !canEditStaff) return;
-    setTab('team');
-    setForm({ open: true, employee: null });
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.delete('new');
-      return next;
-    }, { replace: true });
-  }, [searchParams, setSearchParams, canEditStaff]);
   const roster = useMemo(() => {
     const base = buildStaffRoster(users, branches)
       .filter((employee) => ids.includes(employee.branchId))
@@ -73,11 +61,11 @@ export default function Users() {
   const leaveCount = roster.filter((employee) => employee.status === 'On leave').length;
   const branchCount = new Set(roster.map((employee) => employee.branchId)).size;
 
-  const accountRows = users.filter((account) => (
+  const accountRows = hasLiveData ? users.filter((account) => (
     (accountRole === 'All' || account.role === accountRole)
     && (branchFilter === 'All' || account.branchId === branchFilter || account.branchId === 'all')
     && `${account.name} ${account.email}`.toLowerCase().includes(query.toLowerCase())
-  ));
+  )) : [];
   const accountPage = usePagination(accountRows, 8);
 
   const saveEmployee = async (data) => {
@@ -133,6 +121,7 @@ export default function Users() {
 
   return (
     <>
+<<<<<<< HEAD
       <PageHeader title="Staff Management" subtitle="Employee roster, branch assignments and shift planning"
         actions={tab === 'shifts' && canEditStaff
           ? <button className="btn-primary" onClick={() => setShiftForm({ ...INITIAL_SHIFT })}><Plus size={16} /> Add custom shift</button>
@@ -141,15 +130,12 @@ export default function Users() {
             : tab === 'accounts' && role.canManageUsers
               ? <button className="btn-primary" onClick={() => setForm({ open: true, employee: null })}><Plus size={16} /> Add user</button>
               : null} />
+=======
+      <PageHeader title="User Accounts" subtitle="Manage FoodOps sign-in accounts and role assignments"
+        actions={role.canManageUsers && <button className="btn-primary" onClick={() => setForm({ open: true, employee: null })}><Plus size={16} /> Add user</button>} />
+>>>>>>> 6ec5001 (Updated project files)
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
-          {[['team', 'Team roster', UsersIcon], ['shifts', 'Shifts', CalendarClock], ...(role.canManageUsers ? [['accounts', 'User accounts', ArrowLeftRight]] : [])].map(([key, label, Icon]) => (
-            <button key={key} onClick={() => setTab(key)} className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${tab === key ? 'bg-brand-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}><Icon size={15} />{label}</button>
-          ))}
-        </div>
-        {previewOnly && <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">Branch preview · edits are not saved</span>}
-      </div>
+      {!hasLiveData && <div role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Live account data is unavailable. Sample account data is not shown as current records.</div>}
 
       {tab === 'team' && (
         <>

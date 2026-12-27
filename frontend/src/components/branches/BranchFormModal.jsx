@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { Field, Spinner } from '../ui/misc';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 
-const EMPTY = { name: '', code: '', city: 'Bengaluru', address: '', phone: '', manager: '', status: 'Active' };
+const EMPTY = { name: '', code: '', city: 'Bengaluru', address: '', phone: '', manager: '', status: 'Active', franchiseOwnerId: '' };
 export const CITIES = ['Bengaluru', 'Tumakuru', 'Mysuru', 'Hubballi', 'Mangaluru'];
 
 export default function BranchFormModal({ open, branch, onClose, onSave }) {
-  const { branches } = useData();
+  const { branches, users } = useData();
+  const { roleKey } = useAuth();
   const [f, setF] = useState(EMPTY);
   const [er, setEr] = useState({});
   const [saving, setSaving] = useState(false);
@@ -39,6 +41,7 @@ export default function BranchFormModal({ open, branch, onClose, onSave }) {
         <Field label="Address *" error={er.address} className="sm:col-span-2"><textarea rows={2} className="input" value={f.address} onChange={set('address')} placeholder="Street, area, pincode" /></Field>
         <Field label="Contact number *" error={er.phone}><input className="input" inputMode="numeric" maxLength={10} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/\D/g, '') })} placeholder="10-digit mobile" /></Field>
         <Field label="Branch manager *" error={er.manager}><input className="input" value={f.manager} onChange={set('manager')} placeholder="Manager full name" /></Field>
+        {roleKey === 'super_admin' && <Field label="Franchise owner"><select className="input" value={f.franchiseOwnerId || ''} onChange={set('franchiseOwnerId')}><option value="">Unassigned</option>{users.filter((user) => user.role === 'Franchise Owner' && user.status === 'Active').map((owner) => <option key={owner.id} value={owner.id}>{owner.name} · {owner.email}</option>)}</select></Field>}
       </div>
     </Modal>
   );

@@ -19,3 +19,86 @@
   .th { @apply whitespace-nowrap bg-slate-50/70 px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[.08em] text-slate-500; }
   .td { @apply px-4 py-3 text-sm; }
 }
+<<<<<<< HEAD
+=======
+
+.print-report { display: none; }
+.print-report-visible { display: block; }
+.print-report-visible .print-report-heading { display: none; }
+
+@media print {
+  @page { size: A4; margin: 14mm; }
+
+  html, body { background: #fff !important; color: #111 !important; }
+  body.printing { height: auto !important; overflow: visible !important; }
+  body.printing * { visibility: hidden !important; }
+  body.printing .print-hidden { display: none !important; }
+  body.printing .print-container { display: contents !important; visibility: visible !important; }
+  body.printing .print-active {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
+    visibility: visible !important;
+    box-shadow: none !important;
+  }
+  body.printing .print-active * { visibility: visible !important; }
+  body.printing .print-active .no-print { display: none !important; }
+
+  .print-report-heading {
+    display: flex !important;
+    align-items: center;
+    gap: 16px;
+    margin: 0 0 18px;
+    padding: 0 0 12px;
+    border-bottom: 2px solid #222;
+    color: #111 !important;
+  }
+  .print-report-heading h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+  .print-report-heading p { margin: 2px 0; font-size: 10px; }
+  .print-report-heading .text-slate-500,
+  .print-report-heading .text-slate-900,
+  .print-report-heading .text-brand-700 { color: #111 !important; }
+
+  .print-active .card { break-inside: avoid; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  .print-active .overflow-x-auto,
+  .print-active .overflow-hidden,
+  .print-active .overflow-y-auto { overflow: visible !important; }
+  .print-active table { width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; }
+  .print-active thead { display: table-header-group; }
+  .print-active tr { break-inside: avoid; page-break-inside: avoid; }
+  .print-active th,
+  .print-active td { border: 1px solid #b8b8b8 !important; padding: 6px 7px !important; color: #111 !important; font-size: 9px !important; }
+  .print-active th { background: #eee !important; font-weight: 700 !important; }
+  .print-active .bg-slate-50,
+  .print-active .bg-slate-100,
+  .print-active .bg-brand-50 { background: #fff !important; }
+  .print-active .text-slate-400,
+  .print-active .text-slate-500,
+  .print-active .text-slate-600 { color: #333 !important; }
+  .print-active .text-brand-700,
+  .print-active .text-brand-800 { color: #111 !important; }
+
+  .print-active svg { print-color-adjust: exact; }
+  .print-active .recharts-responsive-container { width: 100% !important; }
+  .print-active .recharts-wrapper { max-width: 100% !important; }
+  .print-active .assistant-print-message { break-inside: avoid; border-bottom: 1px solid #bbb; padding: 8px 0; }
+  .print-active.receipt-report { max-width: 76mm; margin: 0 auto !important; font-size: 10px; }
+  .print-active.receipt-report .print-report-heading { gap: 8px; margin-bottom: 10px; padding-bottom: 8px; }
+  .print-active.receipt-report .print-report-heading h1 { font-size: 14px; }
+  .print-active.receipt-report .print-report-heading p { font-size: 8px; }
+  .print-active.receipt-report .receipt-details { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin-bottom: 10px; }
+  .print-active.receipt-report .receipt-details dt { font-size: 8px; color: #444 !important; }
+  .print-active.receipt-report .receipt-details dd { font-size: 9px; font-weight: 600; }
+  .print-active.receipt-report th,
+  .print-active.receipt-report td { padding: 4px !important; font-size: 8px !important; }
+  .print-active.receipt-report .receipt-totals { margin-top: 8px; }
+  .print-active.receipt-report .receipt-totals p { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 9px; }
+  .print-active.receipt-report .receipt-totals p:last-child { border-top: 1px solid #555; margin-top: 4px; padding-top: 5px; font-size: 11px; }
+  .print-active.receipt-report .receipt-thanks { margin-top: 12px; text-align: center; font-size: 9px; }
+}
+>>>>>>> 6ec5001 (Updated project files)

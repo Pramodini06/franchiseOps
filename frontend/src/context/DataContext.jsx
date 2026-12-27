@@ -4,21 +4,39 @@ import { initialMenu } from '../data/menu';
 import { initialOrders } from '../data/orders';
 import { initialUsers } from '../data/users';
 import { api } from '../api';
+import { useAuth } from './AuthContext';
 
 const Ctx = createContext(null);
 export function DataProvider({ children }) {
+  const { role } = useAuth();
+  const canManageUsers = !!role?.canManageUsers;
+  const canManageInventory = !!role?.canManageInventory;
   const [branches, setBranches] = useState(initialBranches), [menu, setMenu] = useState(initialMenu), [orders, setOrders] = useState(initialOrders), [users, setUsers] = useState(initialUsers);
   const [ready, setReady] = useState(false), [dashboardData,setDashboardData]=useState(null), [hasLiveData, setHasLiveData] = useState(false);
   const refresh = useCallback(async () => {
-    if (!localStorage.getItem('fops_token')) { setHasLiveData(false); setReady(true); return; }
+    if (!localStorage.getItem('fops_token')) { setHasLiveData(false); setUsers([]); setReady(true); return; }
     try {
       const [b,m,o] = await Promise.all([api('/branches'),api('/menu'),api('/orders')]);
       setBranches(b); setMenu(m); setOrders(o);
       setHasLiveData(true);
+<<<<<<< HEAD
       try { setUsers(await api('/users')); } catch (e) { if (!String(e.message).includes('cannot')) console.warn('User list unavailable:', e.message); }
+=======
+      if (canManageInventory) {
+        try { setInventory(await api('/inventory')); } catch { setInventory([]); }
+        try { setExpenses(await api('/expenses')); } catch { setExpenses([]); }
+      } else {
+        setInventory([]);
+        setExpenses([]);
+      }
+      if (canManageUsers) {
+        try { setUsers(await api('/users')); }
+        catch (e) { if (!String(e.message).includes('cannot')) console.warn('User list unavailable:', e.message); }
+      } else setUsers([]);
+>>>>>>> 6ec5001 (Updated project files)
     } catch (e) { setHasLiveData(false); console.error('Could not load application data:', e.message); }
     finally { setReady(true); }
-  }, []);
+  }, [canManageInventory, canManageUsers]);
   const loadDashboard=useCallback(async(range)=>{const result=await api(`/dashboard?range=${range}`);setDashboardData(result);return result},[]);
   useEffect(() => { refresh(); window.addEventListener('fops:login', refresh); return () => window.removeEventListener('fops:login', refresh); }, [refresh]);
   const value = {

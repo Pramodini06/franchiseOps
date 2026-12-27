@@ -14,15 +14,33 @@ import Attendance from '../pages/Attendance';
 import Inventory from '../pages/Inventory';
 import Analytics from '../pages/Analytics';
 import Alerts from '../pages/Alerts';
+<<<<<<< HEAD
+=======
+import Supply from '../pages/Supply';
+import Monitoring from '../pages/Monitoring';
+import StaffManagement from '../pages/StaffManagement';
+import ShiftManagement from '../pages/ShiftManagement';
+import LeaveManagement from '../pages/LeaveManagement';
+import AttendanceReports from '../pages/AttendanceReports';
+import StaffPerformance from '../pages/StaffPerformance';
+import Payroll from '../pages/Payroll';
+import InventorySupplierManagement from '../pages/InventorySupplierManagement';
+import Reservations from '../pages/Reservations';
+import FoodPreparation from '../pages/FoodPreparation';
+import RecipeCost from '../pages/RecipeCost';
+import FinancialManagement from '../pages/FinancialManagement';
+import BranchManagement from '../pages/BranchManagement';
+import CustomerManagement from '../pages/CustomerManagement';
+>>>>>>> 6ec5001 (Updated project files)
 
 function Protected({ children }) {
   const { isAuthed, checking } = useAuth();
   const loc = useLocation();
   return checking ? <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">Restoring secure session…</div> : isAuthed ? children : <Navigate to="/login" replace state={{ from: loc }} />;
 }
-function Guard({ k, children }) {
+function Guard({ k, any = [], children }) {
   const { role } = useAuth();
-  if (role.nav.includes(k)) return children;
+  if ((k && role.nav.includes(k)) || any.some((key) => role.nav.includes(key))) return children;
   return (
     <div className="card mx-auto mt-10 max-w-md p-8 text-center">
       <ShieldAlert className="mx-auto text-brand-600" size={36} />
@@ -51,13 +69,34 @@ export default function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Guard k="dashboard"><Dashboard /></Guard>} />
         <Route path="branches" element={<Guard k="branches"><Branches /></Guard>} />
+        <Route path="branch-management" element={<Guard any={['branch-performance', 'branch-targets', 'branch-audits', 'branch-agreements']}><BranchManagement /></Guard>} />
         <Route path="users" element={<Guard k="users"><Users /></Guard>} />
+        <Route path="customer-profiles" element={<Guard k="customers"><CustomerManagement section="profiles" /></Guard>} />
+        <Route path="customer-feedback" element={<Guard k="customers"><CustomerManagement section="feedback" /></Guard>} />
+        <Route path="customer-loyalty" element={<Guard k="customers"><CustomerManagement section="loyalty" /></Guard>} />
+        <Route path="customer-memberships" element={<Guard k="customers"><CustomerManagement section="memberships" /></Guard>} />
+        <Route path="customer-complaints" element={<Guard k="customers"><CustomerManagement section="complaints" /></Guard>} />
+        <Route path="staff" element={<Guard k="staff"><StaffManagement /></Guard>} />
         <Route path="attendance" element={<Guard k="attendance"><Attendance /></Guard>} />
+        <Route path="shifts" element={<Guard k="shifts"><ShiftManagement /></Guard>} />
+        <Route path="leaves" element={<Guard k="leaves"><LeaveManagement /></Guard>} />
+        <Route path="attendance-reports" element={<Guard k="attendance-reports"><AttendanceReports /></Guard>} />
+        <Route path="staff-performance" element={<Guard k="staff-performance"><StaffPerformance /></Guard>} />
+        <Route path="payroll" element={<Guard k="payroll"><Payroll /></Guard>} />
         <Route path="inventory" element={<Guard k="inventory"><Inventory /></Guard>} />
+<<<<<<< HEAD
+=======
+        <Route path="inventory-management" element={<Guard k="inventory"><InventorySupplierManagement /></Guard>} />
+        <Route path="supply" element={<Guard any={['supply', 'recipe-view']}><Supply /></Guard>} />
+>>>>>>> 6ec5001 (Updated project files)
         <Route path="analytics" element={<Guard k="analytics"><Analytics /></Guard>} />
         <Route path="alerts" element={<Guard k="alerts"><Alerts /></Guard>} />
         <Route path="menu" element={<Guard k="menu"><MenuManagement /></Guard>} />
         <Route path="orders" element={<Guard k="orders"><Orders /></Guard>} />
+        <Route path="reservations" element={<Guard k="reservations"><Reservations /></Guard>} />
+        <Route path="food-preparation" element={<Guard k="prep-time"><FoodPreparation /></Guard>} />
+        <Route path="recipe-cost" element={<Guard k="recipe-cost"><RecipeCost /></Guard>} />
+        <Route path="financial-management" element={<Guard k="financial"><FinancialManagement /></Guard>} />
         <Route path="assistant" element={<Guard k="assistant"><Assistant /></Guard>} />
         <Route path="settings" element={<Guard k="settings"><Settings /></Guard>} />
       </Route>

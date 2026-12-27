@@ -7,6 +7,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { useFakeLoad, useScope } from '../hooks';
 import { salesSeries, activities as sampleActivities } from '../data/dashboard';
+import { stockStatus } from '../data/operations';
 import { fmtINR, fmtShort, timeAgo } from '../utils/format';
 import StatCard from '../components/ui/StatCard';
 import StatusBadge from '../components/ui/StatusBadge';
@@ -64,7 +65,11 @@ function StaffDashboard() {
 
 export default function Dashboard() {
   const { role, roleKey, user } = useAuth();
+<<<<<<< HEAD
   const { branches, orders, menu, loadDashboard } = useData();
+=======
+  const { branches, orders, menu, inventory, loadDashboard, hasLiveData } = useData();
+>>>>>>> 6ec5001 (Updated project files)
   const { scopeBranches, ids } = useScope();
   const demoLoading = useFakeLoad(300);
   const [range, setRange] = useState('daily');
@@ -92,12 +97,15 @@ export default function Dashboard() {
   const branchData = (analytics?.branchRevenue || scopeBranches.filter(b=>b.revenue).map(b=>({name:b.short,revenue:b.revenue}))).filter(b=>b.revenue>0).map(b=>({name:b.name||b.short,revenue:b.revenue}));
   const pendingOrders = sOrders.filter((o) => o.status === 'Placed').length;
   const inactiveBranches = scopeBranches.filter((b) => b.status !== 'Active');
+  const stockAlerts = role.canManageInventory ? inventory.filter((item) => ids.includes(item.branchId) && stockStatus(item) !== 'In stock') : [];
+  const outOfStockCount = stockAlerts.filter((item) => stockStatus(item) === 'Out of stock').length;
   const alerts = [
     ...(pendingOrders ? [{ title: `${pendingOrders} new ${pendingOrders === 1 ? 'order' : 'orders'} waiting`, detail: 'Review newly placed orders and move them into preparation.', to: role.nav.includes('orders') ? '/orders' : null }] : []),
+    ...(stockAlerts.length ? [{ title: `${stockAlerts.length} inventory item${stockAlerts.length === 1 ? '' : 's'} need restocking`, detail: `${outOfStockCount} out of stock · ${stockAlerts.length - outOfStockCount} at or below minimum`, to: role.nav.includes('inventory') ? '/inventory-management?tab=low-stock' : null }] : []),
     ...(inactiveBranches.length ? [{ title: `${inactiveBranches.length} ${inactiveBranches.length === 1 ? 'outlet needs' : 'outlets need'} attention`, detail: inactiveBranches.map((b) => b.name).join(', '), to: role.nav.includes('branches') ? '/branches' : null }] : [])
   ];
   const quickActions = [
-    role.canManageStaff && role.nav.includes('users') && { label: 'Add Staff', to: '/users?new=1', icon: UserPlus },
+    role.canManageStaff && role.nav.includes('staff') && { label: 'Add Staff', to: '/staff?new=1', icon: UserPlus },
     role.canManageAttendance && role.nav.includes('attendance') && { label: 'Mark Attendance', to: '/attendance?mark=1', icon: CalendarCheck },
     role.canEditMenu && role.nav.includes('menu') && { label: 'Add Menu Item', to: '/menu?new=1', icon: Plus },
     role.nav.includes('orders') && { label: 'View Orders', to: '/orders', icon: ShoppingBag },
