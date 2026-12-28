@@ -29,7 +29,7 @@ export default function UserFormModal({ open, user, onClose, onSave, allowedRole
     setSaving(false);
   };
   return (
-    <Modal open={open} onClose={onClose} size="md" title={`${user ? 'Edit' : 'Add'} ${entityLabel}`} subtitle={previewOnly ? 'Branch staff changes are temporary and are not saved to the server.' : 'Account details use the existing API; designation and shifts are preview-only.'}
+    <Modal open={open} onClose={onClose} size="md" title={`${user ? 'Edit' : 'Add'} ${entityLabel}`} subtitle={previewOnly ? 'Branch staff preview changes persist in this browser for your account.' : 'Account details use the existing API; designation and shifts persist only in this browser.'}
       footer={<><button className="btn-ghost" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={saving} onClick={submit}>{saving && <Spinner />}{user ? 'Save changes' : 'Create user'}</button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Full name *" error={er.name}><input className="input" value={f.name} onChange={set('name')} /></Field>

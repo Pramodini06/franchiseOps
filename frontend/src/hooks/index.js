@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useOperationsPreview } from '../context/OperationsPreviewContext';
-import { attendanceForDate, buildStaffRoster } from '../data/operations';
 import { buildOperationalAlerts } from '../data/alerts';
 
 export function useFakeLoad(ms = 600) {
@@ -34,41 +33,36 @@ export function useScope() {
 }
 
 export function useOperationalAlerts() {
-  const { role, roleKey, user } = useAuth();
-  const { branches, orders, users, hasLiveData } = useData();
+  const { role, roleKey } = useAuth();
+  const { branches, orders, inventory, expiryBatches, expiryAlertDays, transfers, hasLiveData } = useData();
   const { scopeBranches, ids } = useScope();
-  const {
-    shifts, staffProfiles, employeeUpdates, previewEmployees, hiddenEmployeeIds,
-    attendanceOverrides, inventoryItems, dismissedAlerts, readAlertIds, dismissAlert, markAlertRead, markAlertsRead
-  } = useOperationsPreview();
+  const { attendanceRecords, dismissedAlerts, readAlertIds, dismissAlert, markAlertRead, markAlertsRead } = useOperationsPreview();
   const date = new Date();
   const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  const employees = [
-    ...buildStaffRoster(users, branches).map((employee) => ({ ...employee, ...staffProfiles[employee.id], ...employeeUpdates[employee.id] })),
-    ...previewEmployees
-  ].filter((employee) => ids.includes(employee.branchId) && !hiddenEmployeeIds.includes(employee.id))
-    .filter((employee) => roleKey !== 'staff' || employee.email === user.email);
-  const overrides = Object.fromEntries(employees.map((employee) => [
-    employee.id,
-    attendanceOverrides[`${dateKey}:${employee.id}`]?.status
-  ]));
   const generated = buildOperationalAlerts({
     branches: scopeBranches,
     orders: orders.filter((order) => ids.includes(order.branchId)),
-    attendance: attendanceForDate(employees, dateKey, overrides, shifts),
-    inventory: role.canManageInventory ? inventoryItems.filter((item) => ids.includes(item.branchId)) : [],
+    attendance: attendanceRecords.filter((record) => record.date === dateKey && ids.includes(record.branchId)),
+    inventory: role.canManageInventory ? inventory.filter((item) => ids.includes(item.branchId)) : [],
+    expiryBatches: role.canManageInventory ? expiryBatches.filter((batch) => ids.includes(batch.branch_id)) : [],
+    expiryAlertDays,
+    transfers: role.canManageInventory ? transfers : [],
+    scopedBranchIds: ids,
     date,
     hasLiveData,
     includeBusinessAlerts: roleKey !== 'staff',
     includeInventoryAlerts: role.canManageInventory
   });
-  const routeKeys = { '/inventory': 'inventory', '/attendance': 'attendance', '/orders': 'orders', '/branches': 'branches', '/analytics': 'analytics' };
+  const routeKeys = { '/inventory': 'inventory', '/expiry': 'expiry', '/attendance': 'attendance', '/orders': 'orders', '/branches': 'branches', '/analytics': 'analytics' };
   const alerts = generated.filter((alert) => !dismissedAlerts.includes(alert.id))
-    .map((alert) => ({
-      ...alert,
-      to: alert.to && role.nav.includes(routeKeys[alert.to]) ? alert.to : null,
-      unread: !readAlertIds.includes(alert.id)
-    }));
+    .map((alert) => {
+      const basePath = alert.to ? alert.to.split('?')[0] : '';
+      return {
+        ...alert,
+        to: alert.to && role.nav.includes(routeKeys[basePath]) ? alert.to : null,
+        unread: !readAlertIds.includes(alert.id)
+      };
+    });
   return {
     alerts,
     unreadCount: alerts.filter((alert) => alert.unread).length,

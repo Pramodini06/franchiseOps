@@ -12,8 +12,12 @@ import Settings from '../pages/Settings';
 import Assistant from '../pages/Assistant';
 import Attendance from '../pages/Attendance';
 import Inventory from '../pages/Inventory';
+import ExpiryTracking from '../pages/ExpiryTracking';
 import Analytics from '../pages/Analytics';
 import Alerts from '../pages/Alerts';
+import Supply from '../pages/Supply';
+import Payments from '../pages/Payments';
+import Monitoring from '../pages/Monitoring';
 
 function Protected({ children }) {
   const { isAuthed, checking } = useAuth();
@@ -54,8 +58,12 @@ export default function AppRoutes() {
         <Route path="users" element={<Guard k="users"><Users /></Guard>} />
         <Route path="attendance" element={<Guard k="attendance"><Attendance /></Guard>} />
         <Route path="inventory" element={<Guard k="inventory"><Inventory /></Guard>} />
+        <Route path="expiry" element={<Guard k="expiry"><ExpiryTracking /></Guard>} />
+        <Route path="supply" element={<Guard k="supply"><Supply /></Guard>} />
+        <Route path="payments" element={<Guard k="payments"><Payments /></Guard>} />
         <Route path="analytics" element={<Guard k="analytics"><Analytics /></Guard>} />
         <Route path="alerts" element={<Guard k="alerts"><Alerts /></Guard>} />
+        <Route path="monitoring" element={<Guard k="monitoring"><Monitoring /></Guard>} />
         <Route path="menu" element={<Guard k="menu"><MenuManagement /></Guard>} />
         <Route path="orders" element={<Guard k="orders"><Orders /></Guard>} />
         <Route path="assistant" element={<Guard k="assistant"><Assistant /></Guard>} />

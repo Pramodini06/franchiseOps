@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, Bell, CheckCircle2, CircleAlert, Search, ShieldAlert, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useOperationalAlerts } from '../hooks';
+import { useData } from '../context/DataContext';
 import { EmptyState, PageHeader } from '../components/ui/misc';
 
 const SEVERITY = {
@@ -12,6 +13,8 @@ const SEVERITY = {
 
 const ACTION_LABELS = {
   '/inventory': 'Review inventory',
+  '/inventory?tab=transfers': 'Review transfer',
+  '/expiry': 'Review expiry',
   '/attendance': 'Review attendance',
   '/orders': 'View orders',
   '/branches': 'View outlet',
@@ -20,6 +23,7 @@ const ACTION_LABELS = {
 
 export default function Alerts() {
   const { alerts, unreadCount, dismissAlert, markAllRead } = useOperationalAlerts();
+  const { hasLiveData } = useData();
   const [severity, setSeverity] = useState('All');
   const [query, setQuery] = useState('');
   const visible = useMemo(() => alerts.filter((alert) => (
@@ -39,7 +43,7 @@ export default function Alerts() {
         <div className="card flex items-center gap-3 p-4"><AlertTriangle size={18} className="text-slate-500" /><div><p className="text-xl font-semibold">{previewCount}</p><p className="text-xs text-slate-500">Preview-only signals</p></div></div>
       </div>
 
-      {previewCount > 0 && <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Attendance and inventory alerts use temporary sample previews; dismissals last only for this browser session. Saved order and outlet alerts are labeled individually.</div>}
+      <div className={`mb-5 rounded-xl border px-4 py-3 text-sm ${hasLiveData ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{hasLiveData ? 'Attendance, inventory, order and outlet alerts use saved records. Read and dismissal state syncs to your account across browsers.' : 'The backend is unavailable. Attendance alerts require saved records; other alerts may use sample previews. Read and dismissal state will sync when the backend reconnects.'}</div>
 
       <div className="card mb-4 p-4">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -64,7 +68,7 @@ export default function Alerts() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 sm:pl-12">
-                  {alert.to && <Link className="btn-ghost px-3 py-1.5 text-xs" to={alert.to}>{ACTION_LABELS[alert.to] || 'Review'} <ArrowRight size={13} /></Link>}
+                  {alert.to && <Link className="btn-ghost px-3 py-1.5 text-xs" to={alert.to}>{alert.to.startsWith('/inventory?tab=transfers') ? 'Review transfer' : (ACTION_LABELS[alert.to.split('?')[0]] || 'Review')} <ArrowRight size={13} /></Link>}
                   <button type="button" className="icon-btn" onClick={() => dismissAlert(alert.id)} aria-label={`Dismiss ${alert.title}`} title="Dismiss alert"><X size={16} /></button>
                 </div>
               </div>
