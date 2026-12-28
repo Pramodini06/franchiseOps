@@ -1,48 +1,170 @@
-# FoodOps — Food Business Operations Platform
+FranchiseFoodOps – Milestone 3
 
-One platform. Every outlet. Smarter operations.
+Smart Franchise and Restaurant Operations Management System
 
-## Run locally
+FranchiseFoodOps is a web-based application designed to simplify and streamline restaurant and franchise operations. It provides centralized management of inventory, suppliers, expenses, food wastage, payments, expiry tracking, and business insights.
 
-Open two terminals from the project folder.
+Milestone 3 focuses on enhancing the system with payment processing, automated expiry monitoring, AI-powered assistance, and improved operational management.
 
-Backend (Python 3.10+):
+🚀 Key Features
 
-```powershell
-python -m pip install -r backend/requirements.txt
-python -m uvicorn main:app --reload --app-dir backend --host 127.0.0.1 --port 8765
-```
+1. Inventory Management
 
-API docs: http://127.0.0.1:8765/docs
+- Manage restaurant inventory and stock quantities.
+- Track stock additions and deductions.
+- Monitor available stock.
+- Identify low-stock items.
 
-Frontend:
+2. Expiry Date Tracking
 
-```powershell
+- Track expiry dates for inventory batches.
+- Monitor products approaching their expiry dates.
+- Generate expiry alerts and notifications.
+- Maintain better control over perishable food items.
+
+3. Payment Management
+
+- Support multiple payment methods, including UPI and credit/debit cards.
+- Integrate Razorpay payment services.
+- Manage and track payment-related operations.
+
+4. AI-Powered Business Assistant
+
+- Integrated Google Gemini API.
+- AI chatbot for assisting with business-related queries.
+- Provides an interactive way to access business insights and assistance.
+
+5. Stock Transfer Management
+
+- Support stock transfers between franchise branches.
+- Improve stock distribution and inventory coordination.
+
+6. Offers Management
+
+- Manage restaurant offers and promotional activities.
+- Support centralized offer-related operations.
+
+7. Business Monitoring
+
+- Expense management.
+- Food wastage management.
+- Supplier management.
+- Recipe and food cost management.
+- Low-stock and expiry notifications.
+- Business reports and insights.
+
+🛠️ Technology Stack
+
+Frontend
+
+- React.js
+- JavaScript
+- Tailwind CSS
+- Vite
+
+Backend
+
+- Python
+- FastAPI
+- REST APIs
+
+Database
+
+- MySQL
+
+Integrations
+
+- Google Gemini API
+- Razorpay Payment Gateway
+
+📂 Project Structure
+
+FranchiseFoodOps/
+│
+├── backend/
+│   ├── main.py
+│   ├── expiry.py
+│   ├── payments.py
+│   ├── razorpay_service.py
+│   ├── gemini.py
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── package-lock.json
+│
+└── README.md
+
+⚙️ Installation and Setup
+
+Prerequisites
+
+- Python
+- Node.js and npm
+- MySQL
+- Git
+
+1. Clone the Repository
+
+git clone https://github.com/Pramodini06/franchiseOps.git
+cd franchiseOps
+
+2. Backend Setup
+
+cd backend
+pip install -r requirements.txt
+
+Configure the required environment variables in your local ".env" file, including database credentials and API keys.
+
+Start the backend:
+
+python -m uvicorn main:app --reload --port 8765
+
+3. Frontend Setup
+
+Open another terminal:
+
 cd frontend
+npm install
 npm run dev
-```
 
-The Vite development server proxies `/api` to the backend. SQLite is created automatically at `backend/franchiseops.db` and seeded with the project's original branches, menu items, users, and sample orders on first run.
+Open the frontend using the local URL displayed by Vite, usually:
 
-Seeded demo accounts all use password `demo1234`:
+http://localhost:5173
 
-- `admin@franchiseops.ai`
-- `owner@franchiseops.ai`
-- `manager@franchiseops.ai`
-- `staff@franchiseops.ai`
+Backend API documentation:
 
-Changing the database path: set `FRANCHISE_DB_PATH` before starting Uvicorn. SQLite tables are created and seeded automatically on first run. The API uses additive table creation so existing Module 1 databases keep their saved branches, menus, users and orders.
+http://127.0.0.1:8765/docs
 
-## What is connected
+🔐 Environment Configuration
 
-Branches, menus, orders, inventory, recipes, suppliers, purchases, expenses, customer feedback, attendance records, account-scoped alert read/dismiss state, user accounts, authentication, dashboard metrics and supported assistant answers are stored in SQLite and served by the FastAPI backend. Completing an order deducts its configured recipe ingredients in the same database transaction. Profile name, email and phone edits also update the account record. Attendance status and check-in/out times are saved by employee and date; shift definitions and designation metadata remain browser previews. Franchise and notification preferences in Settings remain browser-local. The assistant uses saved data for supported questions and does not call a language model.
+Configure the required credentials locally:
 
-## Access control
+- MySQL database configuration.
+- Google Gemini API key.
+- Razorpay API credentials.
 
-The API checks session state, user role and branch scope for protected reads and writes. Franchise owners can manage branch manager and staff accounts only within their assigned group. Branch managers and staff are limited to their assigned outlet. Order totals are calculated from the current saved menu prices, and order status changes follow the kitchen workflow. The frontend navigation is only a convenience; backend checks are authoritative.
+Important: Never commit ".env" files or expose API keys in the public repository.
 
-The seeded accounts and shared `demo1234` password are for local demonstrations only. Change or remove them before any shared deployment. The current project uses SQLite and bearer tokens held by the browser, so deployment beyond a trusted local demo still needs production hosting, secret and credential management, HTTPS, backups, and a deployment-specific security review.
+🎯 Milestone 3 Contributions
 
-## Milestone status
+Milestone 3 enhanced the existing FranchiseFoodOps application through:
 
-The attached Milestone 1 deck describes the foundation modules and lists inventory, recipe management, suppliers, purchasing, expenses, customer feedback and broader analytics for Module 2. The project now includes those saved operations flows plus rules-based monitoring for low stock, demand, customer feedback and falling sales. Attendance and alert state are stored in the backend with branch and account scoping. Monitoring recommendations are advisory and do not place purchases or change operations automatically. No external LLM is configured.
+- Payment management with Razorpay integration.
+- UPI and card payment options.
+- Batch-level expiry tracking and notification functionality.
+- Google Gemini API chatbot integration.
+- Stock transfer and operational management enhancements.
+- Backend API and module improvements.
+
+🌟 Project Objective
+
+The primary objective of FranchiseFoodOps is to provide a centralized, intelligent, and efficient platform for managing restaurant and franchise operations while reducing manual work, improving inventory accuracy, and supporting better business decisions.
+
+---
+
+Project: FranchiseFoodOps
+Repository: "GitHub – FranchiseOps" (https://github.com/Pramodini06/franchiseOps)
+Milestone: 3
