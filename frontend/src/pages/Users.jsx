@@ -87,7 +87,7 @@ export default function Users() {
         const employee = { ...form.employee, ...data, id, employeeId: form.employee?.employeeId || `FO-P${String(localAdded.length + 1).padStart(3, '0')}`, branchName: scopeBranches.find((branch) => branch.id === data.branchId)?.name || 'Assigned branch' };
         if (form.employee) setLocalUpdates((current) => ({ ...current, [id]: { ...current[id], ...data } }));
         else setLocalAdded((current) => [employee, ...current]);
-        toast.info('Preview updated for this session; it is not saved to the server.');
+        toast.info('Preview saved in this browser for your account; it is not synced to the server.');
       } else {
         const saved = form.employee ? await updateUser(form.employee.id, data) : await addUser(data);
         setProfileFields((current) => ({ ...current, [saved.id]: { designation: data.designation, shift: data.shift } }));
@@ -115,7 +115,7 @@ export default function Users() {
     try {
       if (previewOnly) {
         setLocalRemoved((current) => [...current, removeTarget.id]);
-        toast.info('Employee removed from this preview only.');
+        toast.info('Employee removed from this browser preview.');
       } else {
         await deleteUser(removeTarget.id);
         toast.success(`${removeTarget.name} removed.`);
@@ -153,7 +153,7 @@ export default function Users() {
 
       {tab === 'team' && (
         <>
-          {!previewOnly && <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">Employee account fields sync through the existing API. Designation and shift assignments are shared in this session preview only.</div>}
+          {!previewOnly && <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600">Employee account fields sync through the API. Designation and shift assignments persist in this browser for your account.</div>}
           <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard icon={UsersIcon} label="Total employees" value={roster.length} tone="brand" />
             <StatCard icon={UserCheck} label="Active staff" value={activeCount} tone="emerald" />
