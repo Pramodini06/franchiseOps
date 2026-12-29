@@ -64,7 +64,7 @@ function StaffDashboard() {
 
 export default function Dashboard() {
   const { role, roleKey, user } = useAuth();
-  const { branches, orders, menu, expiryBatches, expiryAlertDays, loadDashboard } = useData();
+  const { branches, orders, menu, inventory, loadDashboard, hasLiveData } = useData();
   const { scopeBranches, ids } = useScope();
   const demoLoading = useFakeLoad(300);
   const [range, setRange] = useState('daily');
@@ -90,19 +90,8 @@ export default function Dashboard() {
   const single = scopeBranches.length === 1;
   const statusData = Object.keys(PIE).map((s) => ({ name: s, value: sOrders.filter((o) => o.status === s).length })).filter((d) => d.value);
   const branchData = (analytics?.branchRevenue || scopeBranches.filter(b=>b.revenue).map(b=>({name:b.short,revenue:b.revenue}))).filter(b=>b.revenue>0).map(b=>({name:b.name||b.short,revenue:b.revenue}));
-  const pendingOrders = sOrders.filter((o) => o.status === 'Placed').length;
-  const inactiveBranches = scopeBranches.filter((b) => b.status !== 'Active');
-  const scopedBatches = role.canManageInventory ? expiryBatches.filter((b) => ids.includes(b.branch_id) && b.status === 'Active' && b.available_quantity > 0) : [];
-  const expiredBatches = scopedBatches.filter((b) => b.daysRemaining < 0);
-  const soonBatches = scopedBatches.filter((b) => b.daysRemaining >= 0 && b.daysRemaining <= expiryAlertDays);
-  const alerts = [
-    ...(expiredBatches.length ? [{ title: `${expiredBatches.length} expired stock batch${expiredBatches.length === 1 ? '' : 'es'}`, detail: expiredBatches.slice(0, 3).map((b) => `${b.ingredient_name} (${b.branchShort || b.branchName})`).join(', '), to: role.nav.includes('expiry') ? '/expiry' : null }] : []),
-    ...(soonBatches.length ? [{ title: `${soonBatches.length} batch${soonBatches.length === 1 ? '' : 'es'} expiring within ${expiryAlertDays} days`, detail: soonBatches.slice(0, 3).map((b) => `${b.ingredient_name} · ${b.daysRemaining}d left (${b.branchShort || b.branchName})`).join(', '), to: role.nav.includes('expiry') ? '/expiry' : null }] : []),
-    ...(pendingOrders ? [{ title: `${pendingOrders} new ${pendingOrders === 1 ? 'order' : 'orders'} waiting`, detail: 'Review newly placed orders and move them into preparation.', to: role.nav.includes('orders') ? '/orders' : null }] : []),
-    ...(inactiveBranches.length ? [{ title: `${inactiveBranches.length} ${inactiveBranches.length === 1 ? 'outlet needs' : 'outlets need'} attention`, detail: inactiveBranches.map((b) => b.name).join(', '), to: role.nav.includes('branches') ? '/branches' : null }] : [])
-  ];
   const quickActions = [
-    role.canManageStaff && role.nav.includes('users') && { label: 'Add Staff', to: '/users?new=1', icon: UserPlus },
+    role.canManageStaff && role.nav.includes('staff') && { label: 'Add Staff', to: '/staff?new=1', icon: UserPlus },
     role.canManageAttendance && role.nav.includes('attendance') && { label: 'Mark Attendance', to: '/attendance?mark=1', icon: CalendarCheck },
     role.canEditMenu && role.nav.includes('menu') && { label: 'Add Menu Item', to: '/menu?new=1', icon: Plus },
     role.nav.includes('orders') && { label: 'View Orders', to: '/orders', icon: ShoppingBag },
@@ -204,18 +193,6 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-4">
-          <div className="card p-5">
-            <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-3"><h3 className="font-semibold">Operational alerts</h3><span className={`h-2 w-2 rounded-full ${alerts.length ? 'bg-amber-500' : 'bg-emerald-500'}`} /></div>{role.nav.includes('alerts') && <Link to="/alerts" className="text-xs font-medium text-brand-700 hover:underline">View all</Link>}</div>
-            {alerts.length ? (
-              <ul className="space-y-3">{alerts.map((a) => (
-                <li key={a.title} className="flex items-start gap-3 border-t border-slate-100 pt-3 first:border-0 first:pt-0">
-                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700"><Activity size={14} /></span>
-                  <div className="min-w-0"><p className="text-sm font-medium">{a.title}</p><p className="mt-0.5 text-xs leading-5 text-slate-500">{a.detail}</p>{a.to && <Link to={a.to} className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:text-brand-900">Review <ArrowRight size={12} className="inline" /></Link>}</div>
-                </li>
-              ))}</ul>
-            ) : <p className="border-t border-slate-100 pt-3 text-sm text-slate-500">No operational alerts right now.</p>}
-          </div>
-
           <div className="card p-5">
             <h3 className="mb-3 font-semibold">Quick actions</h3>
             <div className="grid grid-cols-2 gap-2">{quickActions.map(({ label, to, icon: Icon }) => (

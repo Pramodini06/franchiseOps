@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from hashlib import pbkdf2_hmac
+from types import SimpleNamespace
+import module2, customer_agent, offers, reservations, outlet_time
 
 from payments import build_payments_router, init_payments_db
 from expiry import (
@@ -66,7 +68,14 @@ def init_db():
     CREATE TABLE IF NOT EXISTS customer_feedback(id TEXT PRIMARY KEY,branchId TEXT NOT NULL,customer TEXT NOT NULL,rating INTEGER NOT NULL,comment TEXT NOT NULL,created_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'New',FOREIGN KEY(branchId) REFERENCES branches(id));
     CREATE TABLE IF NOT EXISTS attendance_records(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,branchId TEXT NOT NULL,attendance_date TEXT NOT NULL,status TEXT NOT NULL,check_in TEXT NOT NULL DEFAULT '',check_out TEXT NOT NULL DEFAULT '',updated_by TEXT,updated_at TEXT NOT NULL,UNIQUE(employee_id,attendance_date),FOREIGN KEY(employee_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(branchId) REFERENCES branches(id),FOREIGN KEY(updated_by) REFERENCES users(id) ON DELETE SET NULL);
     CREATE TABLE IF NOT EXISTS alert_states(user_id TEXT NOT NULL,alert_id TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,is_dismissed INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL,PRIMARY KEY(user_id,alert_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS shifts(id TEXT PRIMARY KEY,branchId TEXT NOT NULL,name TEXT NOT NULL,start_time TEXT NOT NULL,end_time TEXT NOT NULL,break_minutes INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL,UNIQUE(branchId,name),FOREIGN KEY(branchId) REFERENCES branches(id));
+    CREATE TABLE IF NOT EXISTS employee_shifts(employee_id TEXT PRIMARY KEY,shift_id TEXT NOT NULL,assigned_at TEXT NOT NULL,FOREIGN KEY(employee_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(shift_id) REFERENCES shifts(id) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,employee_id TEXT NOT NULL,branchId TEXT NOT NULL,leave_type TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'Pending',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL,FOREIGN KEY(employee_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(branchId) REFERENCES branches(id),FOREIGN KEY(reviewed_by) REFERENCES users(id) ON DELETE SET NULL);
+    CREATE TABLE IF NOT EXISTS attendance_history(id TEXT PRIMARY KEY,attendance_id TEXT NOT NULL,employee_id TEXT NOT NULL,branchId TEXT NOT NULL,attendance_date TEXT NOT NULL,old_status TEXT,new_status TEXT NOT NULL,old_check_in TEXT,new_check_in TEXT NOT NULL,old_check_out TEXT,new_check_out TEXT NOT NULL,working_minutes INTEGER NOT NULL,changed_by TEXT,changed_at TEXT NOT NULL,FOREIGN KEY(employee_id) REFERENCES users(id) ON DELETE CASCADE,FOREIGN KEY(branchId) REFERENCES branches(id),FOREIGN KEY(changed_by) REFERENCES users(id) ON DELETE SET NULL);
     ''')
+    order_columns = {row['name'] for row in con.execute('PRAGMA table_info(orders)')}
+    if 'is_sample' not in order_columns:
+        con.execute('ALTER TABLE orders ADD COLUMN is_sample INTEGER CHECK(is_sample IN (0,1) OR is_sample IS NULL)')
     if con.execute('SELECT COUNT(*) FROM branches').fetchone()[0]==0:
         from seed_data import BRANCHES, MENU, USERS
         con.executemany('INSERT INTO branches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[(b['id'],b['name'],b.get('short'),b['code'],b['city'],b['address'],b['phone'],b['manager'],b['status'],b['revenue'],b['orders'],b['rating'],b['opened']) for b in BRANCHES])
@@ -76,7 +85,7 @@ def init_db():
         from seed_data import ORDERS
         for o in ORDERS:
             lines=o['lines']; subtotal=sum(x['price']*x['qty'] for x in lines); tax=round(subtotal*.05,2); oid=o['id']
-            con.execute('INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?,?)',(oid,o['customer'],o['phone'],o['branchId'],o['type'],o['payment'],o['status'],subtotal,tax,subtotal+tax,o['date']))
+            con.execute('INSERT INTO orders(id,customer,phone,branchId,type,payment,status,subtotal,tax,total,date,is_sample) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)',(oid,o['customer'],o['phone'],o['branchId'],o['type'],o['payment'],o['status'],subtotal,tax,subtotal+tax,o['date']))
             con.executemany('INSERT INTO order_items(order_id,itemId,name,price,qty) VALUES(?,?,?,?,?)',[(oid,x['itemId'],x['name'],x['price'],x['qty']) for x in lines])
         con.commit()
     if con.execute('SELECT COUNT(*) FROM inventory_items').fetchone()[0]==0:
@@ -88,6 +97,34 @@ def init_db():
         con.execute('INSERT INTO suppliers VALUES(?,?,?,?,?,?,?)',('sup-demo-b5','Sample Produce Co.','Demo Contact','9000000000','demo@supplier.invalid','b5','Active'))
     if con.execute('SELECT COUNT(*) FROM customer_feedback').fetchone()[0]==0 and con.execute("SELECT 1 FROM branches WHERE id='b5'").fetchone():
         con.execute('INSERT INTO customer_feedback VALUES(?,?,?,?,?,?,?)',('fb-demo-b5','b5','Demo Customer',2,'Sample feedback: order arrived late and was not warm.',stamp(),'New'))
+    # Older databases did not identify demo orders. Only mark exact seed fixtures.
+    from seed_data import ORDERS as seed_orders
+    for fixture in seed_orders:
+        saved = con.execute('SELECT * FROM orders WHERE id=? AND is_sample IS NULL', (fixture['id'],)).fetchone()
+        if not saved or (saved['customer'], saved['phone'], saved['branchId'], saved['type'], saved['payment']) != (
+            fixture['customer'], fixture['phone'], fixture['branchId'], fixture['type'], fixture['payment']):
+            continue
+        saved_lines = sorted(tuple(row) for row in con.execute(
+            'SELECT itemId,name,price,qty FROM order_items WHERE order_id=?', (fixture['id'],)))
+        fixture_lines = sorted((line['itemId'], line['name'], line['price'], line['qty']) for line in fixture['lines'])
+        if saved_lines == fixture_lines:
+            con.execute('UPDATE orders SET is_sample=1 WHERE id=?', (fixture['id'],))
+    user_columns = {row['name'] for row in con.execute('PRAGMA table_info(users)')}
+    for name, definition in [('employeeId', 'TEXT'), ('designation', "TEXT NOT NULL DEFAULT ''"), ('joiningDate', "TEXT NOT NULL DEFAULT ''")]:
+        if name not in user_columns:
+            con.execute(f'ALTER TABLE users ADD COLUMN {name} {definition}')
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_employee_id_unique ON users(employeeId) WHERE employeeId IS NOT NULL AND employeeId!=''")
+    attendance_columns = {row['name'] for row in con.execute('PRAGMA table_info(attendance_records)')}
+    if 'working_minutes' not in attendance_columns:
+        con.execute('ALTER TABLE attendance_records ADD COLUMN working_minutes INTEGER NOT NULL DEFAULT 0')
+    order_columns = {row['name'] for row in con.execute('PRAGMA table_info(orders)')}
+    for column, definition in [('discount', 'REAL NOT NULL DEFAULT 0'), ('offer_id', 'TEXT'), ('offer_code', 'TEXT'), ('prep_started_at', 'TEXT'), ('prep_ready_at', 'TEXT')]:
+        if column not in order_columns:
+            con.execute(f'ALTER TABLE orders ADD COLUMN {column} {definition}')
+    expense_columns={row['name'] for row in con.execute('PRAGMA table_info(expenses)')}
+    for name, definition in [('expense_name', "TEXT NOT NULL DEFAULT ''"), ('payment_method', "TEXT NOT NULL DEFAULT ''")]:
+        if name not in expense_columns:
+            con.execute(f'ALTER TABLE expenses ADD COLUMN {name} {definition}')
     con.commit()
     con.close()
     init_payments_db(db, stamp)
@@ -103,19 +140,48 @@ class BranchIn(BaseModel): name:str=Field(min_length=2,max_length=120); short:st
 class MenuIn(BaseModel): name:str=Field(min_length=2,max_length=120); category:str=Field(min_length=2,max_length=80); price:float=Field(ge=0,le=100000); emoji:str='🍽️'; description:str=Field(default='',max_length=500); veg:bool=True; sold:int=Field(default=0,ge=0); branches:list[str]; available:bool=True; image:str=Field(default='',max_length=2000)
 class UserIn(BaseModel): name:str=Field(min_length=2,max_length=120); email:str=Field(pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$'); phone:str=Field(min_length=7,max_length=20); role:Literal['Super Admin','Franchise Owner','Branch Manager','Staff']; branchId:str='all'; status:Literal['Active','On leave','Inactive']='Active'; password:str=Field(default='demo1234',min_length=8,max_length=128)
 class OrderLine(BaseModel): itemId:str; name:str=Field(min_length=1,max_length=120); price:float=Field(ge=0); qty:int=Field(gt=0,le=100)
-class OrderIn(BaseModel): customer:str=Field(min_length=2,max_length=120); phone:str=Field(min_length=7,max_length=20); branchId:str; type:Literal['Dine-in','Takeaway','Delivery']; payment:Literal['Cash','Card','UPI','Net Banking','Cash on Delivery','Pay at Restaurant']; lines:list[OrderLine]
+class OrderIn(BaseModel): customer:str=Field(min_length=2,max_length=120); phone:str=Field(min_length=7,max_length=20); branchId:str; type:Literal['Dine-in','Takeaway','Delivery']; payment:Literal['Cash','Card','UPI','Net Banking','Cash on Delivery','Pay at Restaurant']; lines:list[OrderLine]; offerCode:str|None=None
 class StatusIn(BaseModel): status:str=Field(min_length=2,max_length=20)
+class OrderClassificationIn(BaseModel): isSample:bool
+class OrderClassificationBatchIn(BaseModel):
+    ids:list[str]=Field(min_items=1,max_items=10000)
+    isSample:bool
 class ChatTurnIn(BaseModel): role:Literal['user','assistant']; text:str=Field(min_length=1,max_length=4000)
-class QuestionIn(BaseModel): question:str=Field(min_length=2,max_length=500); history:list[ChatTurnIn]=Field(default_factory=list,max_length=20)
+class QuestionIn(BaseModel): question:str=Field(min_length=2,max_length=500); history:list[ChatTurnIn]=Field(default_factory=list,max_items=20)
 class InventoryIn(BaseModel): name:str=Field(min_length=2,max_length=120); category:str=Field(min_length=2,max_length=80); quantity:float=Field(ge=0); unit:str=Field(min_length=1,max_length=20); minimum:float=Field(ge=0); branchId:str
 class RecipeLineIn(BaseModel): ingredientName:str=Field(min_length=2,max_length=120); quantityPerServing:float=Field(gt=0); unit:str=Field(min_length=1,max_length=20)
 class RecipeIn(BaseModel): menuItemId:str; ingredients:list[RecipeLineIn]
 class SupplierIn(BaseModel): name:str=Field(min_length=2,max_length=120); contact:str=Field(min_length=2,max_length=120); phone:str=Field(min_length=7,max_length=20); email:str=''; branchId:str; status:Literal['Active','Inactive']='Active'
 class PurchaseLineIn(BaseModel): inventoryId:str; quantity:float=Field(gt=0); unitCost:float=Field(ge=0)
 class PurchaseIn(BaseModel): supplierId:str; branchId:str; lines:list[PurchaseLineIn]
-class ExpenseIn(BaseModel): branchId:str; category:str=Field(min_length=2,max_length=80); description:str=Field(min_length=2,max_length=240); amount:float=Field(gt=0); spentOn:str
+class ExpenseIn(BaseModel): branchId:str; name:str=Field(default='',max_length=120); paymentMethod:str=Field(default='',max_length=40); category:str=Field(min_length=2,max_length=80); description:str=Field(min_length=2,max_length=240); amount:float=Field(gt=0); spentOn:str
 class FeedbackIn(BaseModel): branchId:str; customer:str=Field(min_length=2,max_length=120); rating:int=Field(ge=1,le=5); comment:str=Field(min_length=2,max_length=1000)
-class AttendanceIn(BaseModel): employeeId:str; date:str; status:Literal['Present','Absent','Late','Half-day','On leave']; checkIn:str=''; checkOut:str=''
+class AttendanceIn(BaseModel): employeeId:str; date:str; status:Literal['Present','Absent','Late','Half-day','On leave','On Leave']; checkIn:str=''; checkOut:str=''
+class StaffIn(BaseModel):
+    employeeId:str=Field(min_length=2,max_length=32,pattern=r'^[A-Za-z0-9][A-Za-z0-9-]*$')
+    name:str=Field(min_length=2,max_length=120)
+    email:str=Field(pattern=r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+    phone:str=Field(min_length=7,max_length=20,pattern=r'^\+?[0-9][0-9 -]{5,18}[0-9]$')
+    designation:str=Field(min_length=2,max_length=80)
+    joiningDate:str
+    branchId:str
+    status:Literal['Active','Inactive']='Active'
+    password:str=Field(default='',max_length=128)
+class ShiftIn(BaseModel):
+    branchId:str
+    name:str=Field(min_length=2,max_length=80)
+    start:str
+    end:str
+    breakMinutes:int=Field(default=0,ge=0,le=480)
+class ShiftAssignmentIn(BaseModel): shiftId:str|None=None
+class LeaveIn(BaseModel):
+    employeeId:str|None=None
+    leaveType:Literal['Annual leave','Sick leave','Personal leave','Unpaid leave','Other']
+    startDate:str
+    endDate:str
+    reason:str=Field(min_length=3,max_length=1000)
+class LeaveDecisionIn(BaseModel): status:Literal['Approved','Rejected']
+
 class AlertStateIn(BaseModel): readIds:list[str]=Field(default_factory=list); dismissedIds:list[str]=Field(default_factory=list)
 
 def user_dict(row):
@@ -131,12 +197,12 @@ def current_user(authorization:str|None=Header(default=None)):
     return user_dict(row)
 def scope(user, branch_id):
     if user['role']=='Super Admin': return
-    if user['role']=='Franchise Owner' and branch_id in {'b1','b2','b3','b4'}: return
+    if user['role']=='Franchise Owner' and branch_id in allowed_branch_ids(user): return
     if user.get('branchId')==branch_id: return
     raise HTTPException(403,'You do not have access to this branch')
 def allowed_branch_ids(user):
     if user['role']=='Super Admin': return {r['id'] for r in rows('SELECT id FROM branches')}
-    if user['role']=='Franchise Owner': return {'b1','b2','b3','b4'}
+    if user['role']=='Franchise Owner': return {r['branch_id'] for r in rows('SELECT branch_id FROM owner_branches WHERE user_id=?',(user['id'],))}
     return {user.get('branchId')}
 def validate_user_assignment(user, role, branch_id):
     allowed_roles={'Super Admin','Franchise Owner','Branch Manager','Staff'}
@@ -186,7 +252,7 @@ def logout(authorization:str|None=Header(default=None)):
 @app.get('/api/branches')
 def get_branches(user=Depends(current_user)):
     if user['role']=='Super Admin': return rows('SELECT * FROM branches ORDER BY name')
-    if user['role']=='Franchise Owner': return rows("SELECT * FROM branches WHERE id IN ('b1','b2','b3','b4') ORDER BY name")
+    if user['role']=='Franchise Owner': return [b for b in rows('SELECT * FROM branches ORDER BY name') if b['id'] in allowed_branch_ids(user)]
     return rows('SELECT * FROM branches WHERE id=?',(user['branchId'],))
 @app.post('/api/branches')
 def add_branch(body:BranchIn,user=Depends(current_user)):
@@ -194,6 +260,8 @@ def add_branch(body:BranchIn,user=Depends(current_user)):
     con=db()
     try: con.execute('INSERT INTO branches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',tuple(d[k] for k in ['id','name','short','code','city','address','phone','manager','status','revenue','orders','rating','opened'])); con.commit()
     except sqlite3.IntegrityError: con.close(); raise HTTPException(409,'Branch code already exists')
+    if user['role']=='Franchise Owner':
+        con.execute('INSERT OR IGNORE INTO owner_branches VALUES(?,?)',(user['id'],d['id'])); con.commit()
     con.close(); return d
 @app.put('/api/branches/{item_id}')
 def update_branch(item_id:str,body:BranchIn,user=Depends(current_user)):
@@ -217,6 +285,12 @@ def delete_branch(item_id:str,user=Depends(current_user)):
 def get_menu(user=Depends(current_user)):
     allowed=allowed_branch_ids(user)
     result=rows('SELECT * FROM menu_items ORDER BY name',convert=clean_menu)
+    con=db()
+    overrides=con.execute('SELECT item_id,branch_id,available FROM menu_branch_availability').fetchall()
+    con.close()
+    for item in result:
+        item['branchAvailability']={r['branch_id']:bool(r['available']) for r in overrides
+            if r['item_id']==item['id'] and r['branch_id'] in allowed}
     return [item for item in result if set(item['branches']) & allowed]
 @app.post('/api/menu')
 def add_menu(body:MenuIn,user=Depends(current_user)):
@@ -245,7 +319,7 @@ def delete_menu(item_id:str,user=Depends(current_user)):
 @app.get('/api/users')
 def get_users(user=Depends(current_user)):
     if user['role']=='Super Admin': return rows('SELECT * FROM users ORDER BY name',convert=user_dict)
-    if user['role']=='Franchise Owner': return rows("SELECT * FROM users WHERE role IN ('Branch Manager','Staff') AND branchId IN ('b1','b2','b3','b4') ORDER BY name",convert=user_dict)
+    if user['role']=='Franchise Owner': return [u for u in rows("SELECT * FROM users WHERE role IN ('Branch Manager','Staff') ORDER BY name",convert=user_dict) if u['branchId'] in allowed_branch_ids(user)]
     if user['role']=='Branch Manager': return rows("SELECT * FROM users WHERE role IN ('Branch Manager','Staff') AND branchId=? ORDER BY name",(user['branchId'],),convert=user_dict)
     return rows('SELECT * FROM users WHERE id=?',(user['id'],),convert=user_dict)
 @app.post('/api/users')
@@ -276,25 +350,65 @@ def delete_user(item_id:str,user=Depends(current_user)):
     return {'ok':True}
 @app.get('/api/orders')
 def get_orders(user=Depends(current_user)):
-    con=db()
+    allowed=allowed_branch_ids(user); con=db()
     if user['role']=='Super Admin': found=con.execute('SELECT * FROM orders ORDER BY date DESC').fetchall()
-    elif user['role']=='Franchise Owner': found=con.execute("SELECT * FROM orders WHERE branchId IN ('b1','b2','b3','b4') ORDER BY date DESC").fetchall()
+    elif user['role']=='Franchise Owner': found=[r for r in con.execute('SELECT * FROM orders ORDER BY date DESC').fetchall() if r['branchId'] in allowed]
     else: found=con.execute('SELECT * FROM orders WHERE branchId=? ORDER BY date DESC',(user['branchId'],)).fetchall()
     result=[]
     for row in found:
-        d=dict(row); d['lines']=[dict(x) for x in con.execute('SELECT itemId,name,price,qty FROM order_items WHERE order_id=?',(d['id'],)).fetchall()]
+        d=dict(row); marker=d.pop('is_sample',None); d['isSample']=None if marker is None else bool(marker)
+        d['lines']=[dict(x) for x in con.execute('SELECT itemId,name,price,qty FROM order_items WHERE order_id=?',(d['id'],)).fetchall()]
         pay=con.execute('SELECT id,status,payment_method,payment_submethod,transaction_id,refunded_amount,gateway_order_id,gateway FROM payments WHERE order_id=? ORDER BY created_at DESC LIMIT 1',(d['id'],)).fetchone()
         if pay:
             d['paymentInfo']={'paymentId':pay['id'],'status':pay['status'],'method':pay['payment_method'],'submethod':pay['payment_submethod'],'transactionId':pay['transaction_id'],'refundedAmount':pay['refunded_amount'],'gatewayOrderId':pay['gateway_order_id'],'gateway':pay['gateway']}
         result.append(d)
     con.close(); return result
+
+@app.patch('/api/orders/classify-unmarked')
+def classify_unmarked_orders(body:OrderClassificationBatchIn, user=Depends(current_user)):
+    require(user, ['Super Admin', 'Franchise Owner'])
+    con=db()
+    try:
+        con.execute('BEGIN IMMEDIATE')
+        ids=list(dict.fromkeys(body.ids))
+        for order_id in ids:
+            row=con.execute('SELECT branchId,is_sample FROM orders WHERE id=?',(order_id,)).fetchone()
+            if not row: raise HTTPException(404,'An order was not found')
+            scope(user,row['branchId'])
+            if row['is_sample'] is not None: raise HTTPException(409,'An order was already classified. Refresh and try again.')
+        con.executemany('UPDATE orders SET is_sample=? WHERE id=? AND is_sample IS NULL',
+                        [(int(body.isSample),order_id) for order_id in ids])
+        con.commit()
+        return {'updated':len(ids)}
+    except Exception:
+        con.rollback(); raise
+    finally:
+        con.close()
+
+@app.patch('/api/orders/{order_id}/sample-classification')
+def classify_order(order_id:str, body:OrderClassificationIn, user=Depends(current_user)):
+    require(user, ['Super Admin', 'Franchise Owner'])
+    con=db()
+    try:
+        con.execute('BEGIN IMMEDIATE')
+        row=con.execute('SELECT branchId,is_sample FROM orders WHERE id=?',(order_id,)).fetchone()
+        if not row: raise HTTPException(404,'Order not found')
+        scope(user,row['branchId'])
+        if row['is_sample'] is not None: raise HTTPException(409,'This order is already classified')
+        con.execute('UPDATE orders SET is_sample=? WHERE id=?',(int(body.isSample),order_id))
+        con.commit()
+        return {'id':order_id,'isSample':body.isSample}
+    except Exception:
+        con.rollback(); raise
+    finally:
+        con.close()
 @app.get('/api/dashboard')
 def dashboard(period:str=Query(default='daily',alias='range'),user=Depends(current_user)):
     if period not in {'daily','weekly','monthly'}: raise HTTPException(400,'Invalid analytics range')
     now=datetime.now().astimezone(); today=now.date(); start=(today-timedelta(days=6) if period=='daily' else today-timedelta(days=55) if period=='weekly' else today.replace(day=1))
     con=db()
     if user['role']=='Super Admin': branches=[dict(r) for r in con.execute('SELECT * FROM branches').fetchall()]
-    elif user['role']=='Franchise Owner': branches=[dict(r) for r in con.execute("SELECT * FROM branches WHERE id IN ('b1','b2','b3','b4')").fetchall()]
+    elif user['role']=='Franchise Owner': branches=[dict(r) for r in con.execute('SELECT * FROM branches').fetchall() if r['id'] in allowed_branch_ids(user)]
     else: branches=[dict(r) for r in con.execute('SELECT * FROM branches WHERE id=?',(user['branchId'],)).fetchall()]
     ids=[b['id'] for b in branches]
     if not ids: con.close(); return {'revenue':0,'totalOrders':0,'active':0,'rating':0,'orders':[],'sales':[],'topItems':[],'activities':[]}
@@ -380,14 +494,24 @@ def add_order(body:OrderIn,user=Depends(current_user)):
     if not body.lines: raise HTTPException(400,'At least one item is required')
     if len(body.lines)>50: raise HTTPException(400,'An order cannot contain more than 50 lines')
     con=db(); con.execute('BEGIN IMMEDIATE')
-    ids=[line.itemId for line in body.lines]; placeholders=','.join('?' for _ in ids); available={r['id']:r for r in con.execute(f'SELECT id,name,price,branches,available FROM menu_items WHERE id IN ({placeholders})',ids)}
-    lines=[]; subtotal=0
+    ids=[line.itemId for line in body.lines]; placeholders=','.join('?' for _ in ids); available={r['id']:r for r in con.execute(f'SELECT id,name,price,category,branches,available FROM menu_items WHERE id IN ({placeholders})',ids)}
+    lines=[]; priced=[]; subtotal=0
     for line in body.lines:
         item=available.get(line.itemId)
-        if not item or not item['available'] or body.branchId not in json.loads(item['branches']): con.rollback(); con.close(); raise HTTPException(400,f'{line.name} is unavailable at this branch')
+        override=con.execute('SELECT available FROM menu_branch_availability WHERE item_id=? AND branch_id=?',(line.itemId,body.branchId)).fetchone()
+        if not item or not (override['available'] if override else item['available']) or body.branchId not in json.loads(item['branches']): con.rollback(); con.close(); raise HTTPException(400,f'{line.name} is unavailable at this branch')
         price=item['price']; lines.append((line.itemId,item['name'],price,line.qty)); subtotal+=price*line.qty
-    tax=round(subtotal*.05,2); total=round(subtotal+tax,2); seq=con.execute("SELECT COALESCE(MAX(CAST(substr(id,9) AS INTEGER)),1000)+1 FROM orders WHERE id LIKE 'FO-%'").fetchone()[0]; order_id=f'FO-{datetime.now().strftime("%y%m")}-{seq}'; when=stamp()
-    con.execute('INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?,?)',(order_id,body.customer,body.phone,body.branchId,body.type,body.payment,'Placed',subtotal,tax,total,when)); con.executemany('INSERT INTO order_items(order_id,itemId,name,price,qty) VALUES(?,?,?,?,?)',[(order_id,*line) for line in lines]); con.commit(); result={'id':order_id,'customer':body.customer,'phone':body.phone,'branchId':body.branchId,'type':body.type,'payment':body.payment,'status':'Placed','subtotal':subtotal,'tax':tax,'total':total,'date':when,'lines':[{'itemId':x[0],'name':x[1],'price':x[2],'qty':x[3]} for x in lines]}; con.close(); return result
+        priced.append({'itemId':line.itemId,'price':price,'qty':line.qty,'category':item['category']})
+    discount=0; offer=None
+    if body.offerCode and body.offerCode.strip():
+        offer=offers.get_offer(con,body.offerCode)
+        if not offer: con.rollback(); con.close(); raise HTTPException(422,'Offer code not found')
+        try: discount=offers.evaluate(con,offer,body.branchId,body.type,priced,body.phone,outlet_time.now_local())['discount']
+        except offers.OfferError as error: con.rollback(); con.close(); raise HTTPException(422,error.reason)
+    tax=round((subtotal-discount)*.05,2); total=round(subtotal-discount+tax,2); seq=con.execute("SELECT COALESCE(MAX(CAST(substr(id,9) AS INTEGER)),1000)+1 FROM orders WHERE id LIKE 'FO-%'").fetchone()[0]; order_id=f'FO-{datetime.now().strftime("%y%m")}-{seq}'; when=stamp()
+    con.execute('INSERT INTO orders(id,customer,phone,branchId,type,payment,status,subtotal,tax,total,date,discount,offer_id,offer_code,is_sample) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)',(order_id,body.customer,body.phone,body.branchId,body.type,body.payment,'Placed',subtotal,tax,total,when,discount,offer['id'] if offer else None,offer['code'] if offer else None));
+    if offer: offers.record_redemption(con,offer,order_id,body.branchId,body.phone,discount,when)
+    con.executemany('INSERT INTO order_items(order_id,itemId,name,price,qty) VALUES(?,?,?,?,?)',[(order_id,*line) for line in lines]); con.commit(); result={'id':order_id,'customer':body.customer,'phone':body.phone,'branchId':body.branchId,'type':body.type,'payment':body.payment,'status':'Placed','isSample':False,'subtotal':subtotal,'discount':discount,'offer_code':offer['code'] if offer else None,'tax':tax,'total':total,'date':when,'lines':[{'itemId':x[0],'name':x[1],'price':x[2],'qty':x[3]} for x in lines]}; con.close(); return result
 @app.patch('/api/orders/{order_id}/status')
 def set_status(order_id:str,body:StatusIn,user=Depends(current_user)):
     if body.status not in {'Placed','Preparing','Ready','Completed','Cancelled'}: raise HTTPException(400,'Invalid order status')
@@ -415,7 +539,10 @@ def set_status(order_id:str,body:StatusIn,user=Depends(current_user)):
                     deduct_inventory_fefo(con,inventory_id=stock['id'],needed=needed,reason='Order consumption',reference_id=order_id,user_id=user['id'],now=stamp())
         except HTTPException:
             con.rollback(); con.close(); raise
-    con.execute('UPDATE orders SET status=? WHERE id=?',(body.status,order_id))
+    con.execute('''UPDATE orders SET status=?,
+        prep_started_at=CASE WHEN ?='Preparing' THEN COALESCE(prep_started_at,?) ELSE prep_started_at END,
+        prep_ready_at=CASE WHEN ?='Ready' THEN COALESCE(prep_ready_at,?) ELSE prep_ready_at END
+        WHERE id=?''',(body.status,body.status,stamp(),body.status,stamp(),order_id))
     if body.status=='Cancelled':
         con.execute("UPDATE payments SET status='Cancelled', failure_code='ORDER_CANCELLED', failure_reason='Order was cancelled', updated_at=? WHERE order_id=? AND status='Pending'",(stamp(),order_id))
     con.commit(); con.close(); return {'id':order_id,'status':body.status}
@@ -468,7 +595,7 @@ def update_inventory(item_id:str,body:InventoryIn,user=Depends(current_user)):
 
 @app.get('/api/recipes')
 def get_recipes(user=Depends(current_user)):
-    require(user,['Super Admin','Franchise Owner','Branch Manager']); allowed=allowed_branch_ids(user); data=rows('SELECT r.*,m.name AS menuName,b.name AS branchName FROM branch_recipes r JOIN menu_items m ON m.id=r.menu_item_id JOIN branches b ON b.id=r.branchId ORDER BY m.name,b.name,r.ingredient_name'); result={}
+    require(user,['Super Admin','Franchise Owner','Branch Manager','Staff']); allowed=allowed_branch_ids(user); data=rows('SELECT r.*,m.name AS menuName,b.name AS branchName FROM branch_recipes r JOIN menu_items m ON m.id=r.menu_item_id JOIN branches b ON b.id=r.branchId ORDER BY m.name,b.name,r.ingredient_name'); result={}
     for item in data:
         if item['branchId'] in allowed:
             key=f"{item['menu_item_id']}:{item['branchId']}"
@@ -536,10 +663,17 @@ def receive_purchase(purchase_id:str,user=Depends(current_user)):
 
 @app.get('/api/expenses')
 def get_expenses(user=Depends(current_user)):
-    require(user,['Super Admin','Franchise Owner','Branch Manager']); allowed=allowed_branch_ids(user); return [r for r in rows('SELECT * FROM expenses ORDER BY spent_on DESC') if r['branchId'] in allowed]
+    require(user,['Super Admin','Franchise Owner','Branch Manager']); allowed=allowed_branch_ids(user)
+    result=[r for r in rows('SELECT * FROM expenses ORDER BY spent_on DESC') if r['branchId'] in allowed]
+    for r in result:
+        r['isSample']=bool(re.fullmatch(r'exp-PO-\d{4}-B[1-6]W[1-8]',r['id']) or
+            re.fullmatch(r'exp-b[1-6]-\d{6}-(rent|utilities|payroll|marketing|repairs)',r['id']))
+        r['name']=r.get('expense_name') or r['description']
+        r['paymentMethod']=r.get('payment_method') or ''
+    return result
 @app.post('/api/expenses')
 def add_expense(body:ExpenseIn,user=Depends(current_user)):
-    require(user,['Super Admin','Franchise Owner','Branch Manager']); scope(user,body.branchId); d=model_data(body); eid='exp-'+uuid4().hex[:10]; con=db(); con.execute('INSERT INTO expenses VALUES(?,?,?,?,?,?,?)',(eid,d['branchId'],d['category'],d['description'].strip(),d['amount'],d['spentOn'],user['id'])); con.commit(); con.close(); return {'id':eid,**d}
+    require(user,['Super Admin','Franchise Owner','Branch Manager']); scope(user,body.branchId); d=model_data(body); eid='exp-'+uuid4().hex[:10]; con=db(); con.execute('INSERT INTO expenses(id,branchId,category,description,amount,spent_on,created_by,expense_name,payment_method) VALUES(?,?,?,?,?,?,?,?,?)',(eid,d['branchId'],d['category'],d['description'].strip(),d['amount'],d['spentOn'],user['id'],d.get('name','').strip(),d.get('paymentMethod',''))); con.commit(); con.close(); return {'id':eid,**d}
 
 @app.get('/api/feedback')
 def get_feedback(user=Depends(current_user)):
@@ -549,16 +683,19 @@ def add_feedback(body:FeedbackIn,user=Depends(current_user)):
     scope(user,body.branchId); d=model_data(body); fid='fb-'+uuid4().hex[:10]; created=stamp(); con=db(); con.execute('INSERT INTO customer_feedback VALUES(?,?,?,?,?,?,?)',(fid,d['branchId'],d['customer'].strip(),d['rating'],d['comment'].strip(),created,'New')); con.execute('UPDATE branches SET rating=(SELECT ROUND(AVG(rating),1) FROM customer_feedback WHERE branchId=?) WHERE id=?',(d['branchId'],d['branchId'])); con.commit(); con.close(); return {'id':fid,**d,'created_at':created,'status':'New'}
 
 @app.get('/api/attendance')
-def get_attendance(startDate:str|None=Query(default=None),endDate:str|None=Query(default=None),user=Depends(current_user)):
+def get_attendance(startDate:str|None=Query(default=None),endDate:str|None=Query(default=None),branchId:str|None=Query(default=None),user=Depends(current_user)):
     require(user,['Super Admin','Franchise Owner','Branch Manager','Staff'])
     start=startDate or endDate or datetime.now(timezone.utc).date().isoformat(); end=endDate or start
     try:
         start_day=datetime.strptime(start,'%Y-%m-%d').date(); end_day=datetime.strptime(end,'%Y-%m-%d').date()
     except ValueError: raise HTTPException(422,'Dates must use YYYY-MM-DD format')
     if end_day<start_day or (end_day-start_day).days>370: raise HTTPException(422,'Choose a valid attendance range of 370 days or less')
-    allowed=allowed_branch_ids(user); con=db()
+    allowed=allowed_branch_ids(user)
+    if branchId: scope(user,branchId); allowed={branchId}
+    con=db()
     found=con.execute('''SELECT a.id,a.employee_id AS employeeId,a.branchId,u.name,u.email,u.role,a.attendance_date AS date,
-        a.status,a.check_in AS checkIn,a.check_out AS checkOut,a.updated_at AS updatedAt,b.name AS branchName
+        u.employeeId AS employeeCode,u.designation,a.status,a.check_in AS checkIn,a.check_out AS checkOut,
+        a.working_minutes AS workingMinutes,a.updated_at AS updatedAt,b.name AS branchName
         FROM attendance_records a JOIN users u ON u.id=a.employee_id JOIN branches b ON b.id=a.branchId
         WHERE a.attendance_date BETWEEN ? AND ? ORDER BY a.attendance_date DESC,u.name''',(start,end)).fetchall()
     result=[dict(row) for row in found if row['branchId'] in allowed and (user['role']!='Staff' or row['employeeId']==user['id'])]
@@ -571,15 +708,60 @@ def save_attendance(body:AttendanceIn,user=Depends(current_user)):
     except ValueError: raise HTTPException(422,'Date must use YYYY-MM-DD format')
     for label,value in [('Check-in',body.checkIn),('Check-out',body.checkOut)]:
         if value and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',value): raise HTTPException(422,f'{label} must use HH:MM format')
-    if body.status=='Late' and not body.checkIn: raise HTTPException(422,'Enter a check-in time for a late arrival')
+    status='On Leave' if body.status=='On leave' else body.status
+    if status=='Late' and not body.checkIn: raise HTTPException(422,'Enter a check-in time for a late arrival')
+    if body.checkOut and not body.checkIn: raise HTTPException(422,'Enter a check-in time before check-out')
+    if status in {'Absent','On Leave'} and (body.checkIn or body.checkOut): raise HTTPException(422,'Absent and leave records cannot include check-in or check-out times')
     con=db(); employee=con.execute("SELECT id,branchId,role,status FROM users WHERE id=?",(body.employeeId,)).fetchone()
     if not employee or employee['role'] not in {'Branch Manager','Staff'} or employee['status']!='Active': con.close(); raise HTTPException(404,'Active branch employee not found')
     scope(user,employee['branchId']); record_id=f"att-{employee['id']}-{body.date}"
-    con.execute('''INSERT INTO attendance_records(id,employee_id,branchId,attendance_date,status,check_in,check_out,updated_by,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(employee_id,attendance_date) DO UPDATE SET
-        status=excluded.status,check_in=excluded.check_in,check_out=excluded.check_out,updated_by=excluded.updated_by,updated_at=excluded.updated_at''',
-        (record_id,employee['id'],employee['branchId'],body.date,body.status,body.checkIn,body.checkOut,user['id'],stamp()))
-    con.commit(); con.close(); return {'id':record_id,'employeeId':employee['id'],'branchId':employee['branchId'],'date':body.date,'status':body.status,'checkIn':body.checkIn,'checkOut':body.checkOut}
+    shift=con.execute('''SELECT s.start_time,s.break_minutes FROM employee_shifts es JOIN shifts s ON s.id=es.shift_id
+        WHERE es.employee_id=?''',(employee['id'],)).fetchone()
+    if body.checkIn and shift and status=='Present' and body.checkIn>shift['start_time']: status='Late'
+    working_minutes=0
+    if body.checkIn and body.checkOut:
+        start_minutes=sum(int(value)*factor for value,factor in zip(body.checkIn.split(':'),(60,1)))
+        end_minutes=sum(int(value)*factor for value,factor in zip(body.checkOut.split(':'),(60,1)))
+        if end_minutes<=start_minutes: end_minutes+=24*60
+        working_minutes=max(0,end_minutes-start_minutes-(shift['break_minutes'] if shift else 0))
+    old=con.execute('SELECT * FROM attendance_records WHERE employee_id=? AND attendance_date=?',(employee['id'],body.date)).fetchone()
+    now=stamp()
+    con.execute('''INSERT INTO attendance_records(id,employee_id,branchId,attendance_date,status,check_in,check_out,updated_by,updated_at,working_minutes)
+        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(employee_id,attendance_date) DO UPDATE SET
+        status=excluded.status,check_in=excluded.check_in,check_out=excluded.check_out,updated_by=excluded.updated_by,
+        updated_at=excluded.updated_at,working_minutes=excluded.working_minutes''',
+        (record_id,employee['id'],employee['branchId'],body.date,status,body.checkIn,body.checkOut,user['id'],now,working_minutes))
+    saved=con.execute('SELECT id FROM attendance_records WHERE employee_id=? AND attendance_date=?',(employee['id'],body.date)).fetchone()
+    con.execute('''INSERT INTO attendance_history(id,attendance_id,employee_id,branchId,attendance_date,old_status,new_status,
+        old_check_in,new_check_in,old_check_out,new_check_out,working_minutes,changed_by,changed_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(uuid4().hex,saved['id'],employee['id'],employee['branchId'],body.date,
+        old['status'] if old else None,status,old['check_in'] if old else None,body.checkIn,
+        old['check_out'] if old else None,body.checkOut,working_minutes,user['id'],now))
+    con.commit(); con.close(); return {'id':record_id,'employeeId':employee['id'],'branchId':employee['branchId'],'date':body.date,'status':status,'checkIn':body.checkIn,'checkOut':body.checkOut,'workingMinutes':working_minutes}
+
+@app.get('/api/attendance/history')
+def get_attendance_history(employeeId:str|None=Query(default=None),startDate:str|None=Query(default=None),endDate:str|None=Query(default=None),user=Depends(current_user)):
+    require(user,['Super Admin','Franchise Owner','Branch Manager','Staff'])
+    start=startDate or endDate or '1900-01-01'; end=endDate or startDate or '9999-12-31'
+    try:
+        start_day=datetime.strptime(start,'%Y-%m-%d').date(); end_day=datetime.strptime(end,'%Y-%m-%d').date()
+    except ValueError: raise HTTPException(422,'Dates must use YYYY-MM-DD format')
+    if end_day<start_day or (end_day-start_day).days>370: raise HTTPException(422,'Choose a valid attendance history range of 370 days or less')
+    if user['role']=='Staff': employeeId=user['id']
+    con=db()
+    query='''SELECT h.*,u.name,u.employeeId AS employeeCode,c.name AS changedByName FROM attendance_history h
+        JOIN users u ON u.id=h.employee_id LEFT JOIN users c ON c.id=h.changed_by
+        WHERE h.attendance_date BETWEEN ? AND ?'''
+    args=[start,end]
+    if employeeId: query+=' AND h.employee_id=?'; args.append(employeeId)
+    query+=' ORDER BY h.changed_at DESC'
+    found=con.execute(query,args).fetchall(); allowed=allowed_branch_ids(user)
+    result=[dict(row) for row in found if row['branchId'] in allowed]
+    if employeeId and not result:
+        employee=con.execute('SELECT branchId FROM users WHERE id=?',(employeeId,)).fetchone()
+        if employee: scope(user,employee['branchId'])
+    con.close(); return result
+
 
 @app.get('/api/alert-state')
 def get_alert_state(user=Depends(current_user)):
@@ -700,3 +882,273 @@ app.include_router(
         require_fn=require,
     )
 )
+
+
+operation_dependencies = SimpleNamespace(db=db, rows=rows, require=require, scope=scope,
+    allowed_branch_ids=allowed_branch_ids, current_user=current_user, model_data=model_data)
+for operation_module in (module2, customer_agent, offers, reservations):
+    operation_module.register(app, operation_dependencies)
+
+
+def employee_row(row):
+    result=user_dict(row)
+    result['employeeId']=result.get('employeeId') or ''
+    return result
+
+def people_manager(user):
+    require(user,['Super Admin','Franchise Owner','Branch Manager'])
+
+@app.get('/api/staff')
+def get_staff(user=Depends(current_user)):
+    con=db()
+    found=con.execute('''SELECT u.*,b.name AS branchName,s.id AS shiftId,s.name AS shiftName,
+        s.start_time AS shiftStart,s.end_time AS shiftEnd,s.break_minutes AS shiftBreakMinutes
+        FROM users u LEFT JOIN branches b ON b.id=u.branchId
+        LEFT JOIN employee_shifts es ON es.employee_id=u.id LEFT JOIN shifts s ON s.id=es.shift_id
+        WHERE u.role IN ('Branch Manager','Staff') ORDER BY u.name''').fetchall()
+    allowed=allowed_branch_ids(user)
+    result=[employee_row(row) for row in found if row['branchId'] in allowed and
+        (user['role']!='Staff' or row['id']==user['id'])]
+    con.close()
+    return result
+
+@app.post('/api/staff')
+def add_staff(body:StaffIn,user=Depends(current_user)):
+    people_manager(user)
+    data=model_data(body)
+    if len(data['name'].strip())<2 or len(data['designation'].strip())<2:
+        raise HTTPException(422,'Enter a valid name and designation')
+    if user['role']=='Branch Manager' and not data['password']:
+        raise HTTPException(422,'A password of at least 8 characters is required for a new staff account')
+    if len(data['password'])<8: raise HTTPException(422,'A password of at least 8 characters is required')
+    try: datetime.strptime(data['joiningDate'],'%Y-%m-%d')
+    except ValueError: raise HTTPException(422,'Joining date must use YYYY-MM-DD format')
+    scope(user,data['branchId'])
+    if data['branchId']=='all': raise HTTPException(422,'Assign staff to a specific branch')
+    validate_email(data['email'])
+    staff_id='u'+uuid4().hex[:8]
+    con=db()
+    try:
+        con.execute('''INSERT INTO users(id,name,email,phone,role,branchId,status,lastLogin,password_hash,employeeId,designation,joiningDate)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',(staff_id,data['name'].strip(),data['email'].strip().lower(),data['phone'].strip(),
+            'Staff',data['branchId'],data['status'],'Never',hash_password(data['password']),data['employeeId'].strip(),
+            data['designation'].strip(),data['joiningDate']))
+        con.commit()
+    except sqlite3.IntegrityError:
+        con.close(); raise HTTPException(409,'Email or employee ID is already in use')
+    row=con.execute('SELECT u.*,b.name AS branchName FROM users u LEFT JOIN branches b ON b.id=u.branchId WHERE u.id=?',(staff_id,)).fetchone()
+    con.close(); result=employee_row(row); result.pop('password',None)
+    return result
+
+@app.put('/api/staff/{item_id}')
+def update_staff(item_id:str,body:StaffIn,user=Depends(current_user)):
+    people_manager(user)
+    data=model_data(body)
+    if len(data['name'].strip())<2 or len(data['designation'].strip())<2:
+        raise HTTPException(422,'Enter a valid name and designation')
+    try: datetime.strptime(data['joiningDate'],'%Y-%m-%d')
+    except ValueError: raise HTTPException(422,'Joining date must use YYYY-MM-DD format')
+    validate_email(data['email'])
+    if data['branchId']=='all': raise HTTPException(422,'Assign staff to a specific branch')
+    scope(user,data['branchId'])
+    con=db(); existing=con.execute('SELECT id,role,branchId FROM users WHERE id=?',(item_id,)).fetchone()
+    if not existing or existing['role'] not in {'Branch Manager','Staff'}:
+        con.close(); raise HTTPException(404,'Staff member not found')
+    scope(user,existing['branchId'])
+    if user['role']=='Branch Manager' and existing['role']!='Staff':
+        con.close(); raise HTTPException(403,'Branch managers can only update staff accounts')
+    try:
+        con.execute('''UPDATE users SET name=?,email=?,phone=?,branchId=?,status=?,employeeId=?,designation=?,joiningDate=? WHERE id=?''',
+            (data['name'].strip(),data['email'].strip().lower(),data['phone'].strip(),data['branchId'],data['status'],
+            data['employeeId'].strip(),data['designation'].strip(),data['joiningDate'],item_id))
+        if data['password']:
+            if len(data['password'])<8: con.close(); raise HTTPException(422,'Password must contain at least 8 characters')
+            con.execute('UPDATE users SET password_hash=? WHERE id=?',(hash_password(data['password']),item_id))
+        con.commit()
+    except sqlite3.IntegrityError:
+        con.close(); raise HTTPException(409,'Email or employee ID is already in use')
+    row=con.execute('SELECT u.*,b.name AS branchName FROM users u LEFT JOIN branches b ON b.id=u.branchId WHERE u.id=?',(item_id,)).fetchone()
+    con.close(); return employee_row(row)
+
+@app.delete('/api/staff/{item_id}')
+def deactivate_staff(item_id:str,user=Depends(current_user)):
+    people_manager(user)
+    con=db()
+    existing=con.execute('SELECT role,branchId FROM users WHERE id=?',(item_id,)).fetchone()
+    if not existing or existing['role'] not in {'Branch Manager','Staff'}:
+        con.close(); raise HTTPException(404,'Staff member not found')
+    try:
+        scope(user,existing['branchId'])
+    except HTTPException:
+        con.close()
+        raise
+    if user['role']=='Branch Manager' and existing['role']!='Staff':
+        con.close(); raise HTTPException(403,'Branch managers can only deactivate staff accounts')
+    con.execute("UPDATE users SET status='Inactive' WHERE id=?",(item_id,))
+    con.execute('DELETE FROM sessions WHERE user_id=?',(item_id,))
+    con.commit(); con.close()
+    return {'ok':True,'deactivated':True}
+
+def valid_time(value,label):
+    if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',value):
+        raise HTTPException(422,f'{label} must use HH:MM format')
+
+def shift_record(row):
+    result=dict(row)
+    result['start']=result.pop('start_time')
+    result['end']=result.pop('end_time')
+    result['breakMinutes']=result.pop('break_minutes')
+    return result
+
+@app.get('/api/shifts')
+def get_shifts(branchId:str|None=Query(default=None),user=Depends(current_user)):
+    allowed=allowed_branch_ids(user)
+    if branchId:
+        scope(user,branchId)
+        allowed={branchId}
+    con=db()
+    if user['role']=='Staff':
+        found=con.execute('''SELECT s.* FROM shifts s JOIN employee_shifts es ON es.shift_id=s.id
+            WHERE es.employee_id=? ORDER BY s.name''',(user['id'],)).fetchall()
+    else:
+        found=con.execute('SELECT * FROM shifts ORDER BY branchId,name').fetchall()
+    result=[shift_record(row) for row in found if row['branchId'] in allowed]
+    assignments=con.execute('''SELECT es.employee_id AS employeeId,es.shift_id AS shiftId,u.name,u.employeeId AS employeeCode,
+        u.branchId,b.name AS branchName FROM employee_shifts es JOIN users u ON u.id=es.employee_id
+        JOIN branches b ON b.id=u.branchId ORDER BY u.name''').fetchall()
+    for shift in result:
+        shift['employees']=[dict(item) for item in assignments if item['shiftId']==shift['id'] and item['branchId']==shift['branchId'] and item['branchId'] in allowed]
+    con.close()
+    return result
+
+@app.post('/api/shifts')
+def add_shift(body:ShiftIn,user=Depends(current_user)):
+    people_manager(user); scope(user,body.branchId)
+    if len(body.name.strip())<2: raise HTTPException(422,'Enter a valid shift name')
+    valid_time(body.start,'Start time'); valid_time(body.end,'End time')
+    if body.start==body.end: raise HTTPException(422,'Shift start and end times must be different')
+    shift_id='sh-'+uuid4().hex[:10]; con=db()
+    try:
+        con.execute('INSERT INTO shifts(id,branchId,name,start_time,end_time,break_minutes,created_at) VALUES(?,?,?,?,?,?,?)',
+            (shift_id,body.branchId,body.name.strip(),body.start,body.end,body.breakMinutes,stamp())); con.commit()
+    except sqlite3.IntegrityError:
+        con.close(); raise HTTPException(409,'A shift with this name already exists at the branch')
+    row=con.execute('SELECT * FROM shifts WHERE id=?',(shift_id,)).fetchone(); con.close(); return shift_record(row)
+
+@app.put('/api/shifts/{shift_id}')
+def update_shift(shift_id:str,body:ShiftIn,user=Depends(current_user)):
+    people_manager(user); scope(user,body.branchId)
+    if len(body.name.strip())<2: raise HTTPException(422,'Enter a valid shift name')
+    valid_time(body.start,'Start time'); valid_time(body.end,'End time')
+    if body.start==body.end: raise HTTPException(422,'Shift start and end times must be different')
+    con=db(); existing=con.execute('SELECT * FROM shifts WHERE id=?',(shift_id,)).fetchone()
+    if not existing: con.close(); raise HTTPException(404,'Shift not found')
+    scope(user,existing['branchId'])
+    if existing['branchId']!=body.branchId and con.execute('SELECT 1 FROM employee_shifts WHERE shift_id=? LIMIT 1',(shift_id,)).fetchone():
+        con.close(); raise HTTPException(409,'Unassign employees before moving a shift to another branch')
+    try:
+        con.execute('UPDATE shifts SET branchId=?,name=?,start_time=?,end_time=?,break_minutes=? WHERE id=?',
+            (body.branchId,body.name.strip(),body.start,body.end,body.breakMinutes,shift_id)); con.commit()
+    except sqlite3.IntegrityError:
+        con.close(); raise HTTPException(409,'A shift with this name already exists at the branch')
+    row=con.execute('SELECT * FROM shifts WHERE id=?',(shift_id,)).fetchone(); con.close(); return shift_record(row)
+
+@app.delete('/api/shifts/{shift_id}')
+def delete_shift(shift_id:str,user=Depends(current_user)):
+    people_manager(user); con=db(); existing=con.execute('SELECT branchId FROM shifts WHERE id=?',(shift_id,)).fetchone()
+    if not existing: con.close(); raise HTTPException(404,'Shift not found')
+    scope(user,existing['branchId'])
+    assigned=con.execute('SELECT 1 FROM employee_shifts WHERE shift_id=? LIMIT 1',(shift_id,)).fetchone()
+    if assigned: con.close(); raise HTTPException(409,'Reassign employees before deleting this shift')
+    con.execute('DELETE FROM shifts WHERE id=?',(shift_id,)); con.commit(); con.close(); return {'ok':True}
+
+@app.put('/api/shifts/assignments/{employee_id}')
+def assign_shift(employee_id:str,body:ShiftAssignmentIn,user=Depends(current_user)):
+    people_manager(user); con=db()
+    employee=con.execute("SELECT id,role,branchId,status FROM users WHERE id=?",(employee_id,)).fetchone()
+    if not employee or employee['role'] not in {'Branch Manager','Staff'} or employee['status']!='Active':
+        con.close(); raise HTTPException(404,'Active staff member not found')
+    scope(user,employee['branchId'])
+    if body.shiftId:
+        shift=con.execute('SELECT id,branchId FROM shifts WHERE id=?',(body.shiftId,)).fetchone()
+        if not shift: con.close(); raise HTTPException(404,'Shift not found')
+        scope(user,shift['branchId'])
+        if shift['branchId']!=employee['branchId']: con.close(); raise HTTPException(422,'Shift must belong to the employee branch')
+        con.execute('''INSERT INTO employee_shifts(employee_id,shift_id,assigned_at) VALUES(?,?,?)
+            ON CONFLICT(employee_id) DO UPDATE SET shift_id=excluded.shift_id,assigned_at=excluded.assigned_at''',
+            (employee_id,body.shiftId,stamp()))
+    else:
+        con.execute('DELETE FROM employee_shifts WHERE employee_id=?',(employee_id,))
+    con.commit(); con.close(); return {'employeeId':employee_id,'shiftId':body.shiftId}
+
+@app.get('/api/leaves')
+def get_leaves(user=Depends(current_user)):
+    allowed=allowed_branch_ids(user); con=db()
+    found=con.execute('''SELECT l.id,l.employee_id AS employeeId,u.employeeId AS employeeCode,u.name,l.branchId,b.name AS branchName,
+        l.leave_type AS leaveType,l.start_date AS startDate,l.end_date AS endDate,l.reason,l.status,
+        l.reviewed_by AS reviewedBy,r.name AS reviewerName,l.reviewed_at AS reviewedAt,l.created_at AS createdAt
+        FROM leave_requests l JOIN users u ON u.id=l.employee_id JOIN branches b ON b.id=l.branchId
+        LEFT JOIN users r ON r.id=l.reviewed_by ORDER BY l.created_at DESC''').fetchall()
+    result=[dict(row) for row in found if row['branchId'] in allowed and
+        (user['role']!='Staff' or row['employeeId']==user['id'])]
+    con.close(); return result
+
+@app.post('/api/leaves')
+def submit_leave(body:LeaveIn,user=Depends(current_user)):
+    require(user,['Staff','Super Admin','Franchise Owner','Branch Manager'])
+    employee_id=user['id'] if user['role']=='Staff' else body.employeeId
+    if not employee_id: raise HTTPException(422,'Choose an employee for this leave request')
+    try:
+        start=datetime.strptime(body.startDate,'%Y-%m-%d').date()
+        end=datetime.strptime(body.endDate,'%Y-%m-%d').date()
+    except ValueError: raise HTTPException(422,'Leave dates must use YYYY-MM-DD format')
+    if end<start or (end-start).days>90: raise HTTPException(422,'Choose a valid leave range of 90 days or less')
+    con=db(); employee=con.execute("SELECT branchId FROM users WHERE id=? AND role IN ('Staff','Branch Manager') AND status='Active'",(employee_id,)).fetchone()
+    if not employee: con.close(); raise HTTPException(404,'Active employee not found')
+    scope(user,employee['branchId'])
+    overlap=con.execute('''SELECT 1 FROM leave_requests WHERE employee_id=? AND status IN ('Pending','Approved')
+        AND start_date<=? AND end_date>=? LIMIT 1''',(employee_id,body.endDate,body.startDate)).fetchone()
+    if overlap: con.close(); raise HTTPException(409,'This request overlaps an existing pending or approved leave')
+    request_id='leave-'+uuid4().hex[:10]
+    con.execute('''INSERT INTO leave_requests(id,employee_id,branchId,leave_type,start_date,end_date,reason,status,created_at)
+        VALUES(?,?,?,?,?,?,?,'Pending',?)''',(request_id,employee_id,employee['branchId'],body.leaveType.strip(),body.startDate,body.endDate,body.reason.strip(),stamp()))
+    con.commit(); con.close(); return {'id':request_id,'employeeId':employee_id,'branchId':employee['branchId'],'leaveType':body.leaveType.strip(),'startDate':body.startDate,'endDate':body.endDate,'reason':body.reason.strip(),'status':'Pending'}
+
+@app.patch('/api/leaves/{leave_id}')
+def decide_leave(leave_id:str,body:LeaveDecisionIn,user=Depends(current_user)):
+    people_manager(user); con=db(); request=con.execute('SELECT * FROM leave_requests WHERE id=?',(leave_id,)).fetchone()
+    if not request: con.close(); raise HTTPException(404,'Leave request not found')
+    scope(user,request['branchId'])
+    if request['status']!='Pending': con.close(); raise HTTPException(409,'Only pending leave requests can be reviewed')
+    if body.status=='Approved':
+        conflicts=con.execute('''SELECT attendance_date,status FROM attendance_records
+            WHERE employee_id=? AND attendance_date BETWEEN ? AND ? AND status IN ('Present','Late','Half-day')''',
+            (request['employee_id'],request['start_date'],request['end_date'])).fetchall()
+        if conflicts:
+            con.close(); raise HTTPException(409,'Leave overlaps attendance already recorded as worked')
+    con.execute('UPDATE leave_requests SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?',
+        (body.status,user['id'],stamp(),leave_id))
+    if body.status=='Approved':
+        start=datetime.strptime(request['start_date'],'%Y-%m-%d').date()
+        end=datetime.strptime(request['end_date'],'%Y-%m-%d').date()
+        for offset in range((end-start).days+1):
+            date=(start+timedelta(days=offset)).isoformat()
+            existing=con.execute('SELECT * FROM attendance_records WHERE employee_id=? AND attendance_date=?',(request['employee_id'],date)).fetchone()
+            record_id=f"att-{request['employee_id']}-{date}"
+            con.execute('''INSERT INTO attendance_records(id,employee_id,branchId,attendance_date,status,check_in,check_out,updated_by,updated_at,working_minutes)
+                VALUES(?,?,?,?,?,'','',?,?,0) ON CONFLICT(employee_id,attendance_date) DO UPDATE SET
+                status='On Leave',check_in='',check_out='',updated_by=excluded.updated_by,updated_at=excluded.updated_at,working_minutes=0''',
+                (record_id,request['employee_id'],request['branchId'],date,'On Leave',user['id'],stamp()))
+            saved=con.execute('SELECT id FROM attendance_records WHERE employee_id=? AND attendance_date=?',(request['employee_id'],date)).fetchone()
+            con.execute('''INSERT INTO attendance_history(id,attendance_id,employee_id,branchId,attendance_date,old_status,new_status,
+                old_check_in,new_check_in,old_check_out,new_check_out,working_minutes,changed_by,changed_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',(uuid4().hex,saved['id'],request['employee_id'],request['branchId'],date,
+                existing['status'] if existing else None,'On Leave',existing['check_in'] if existing else None,'',
+                existing['check_out'] if existing else None,'',0,user['id'],stamp()))
+    con.commit(); con.close(); return {'id':leave_id,'status':body.status}
+
+import business_records
+business_records.register(app, db, current_user, allowed_branch_ids, scope, stamp)
+
+import menu_availability
+menu_availability.register(app, db, current_user, allowed_branch_ids, scope, stamp)

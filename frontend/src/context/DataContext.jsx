@@ -1,3 +1,4 @@
+import { useAuth } from './AuthContext';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { initialBranches } from '../data/branches';
 import { initialMenu } from '../data/menu';
@@ -8,13 +9,18 @@ import { api } from '../api';
 
 const Ctx = createContext(null);
 export function DataProvider({ children }) {
-  const [branches, setBranches] = useState(initialBranches), [menu, setMenu] = useState(initialMenu), [orders, setOrders] = useState(initialOrders), [users, setUsers] = useState(initialUsers);
-  const [inventory, setInventory] = useState(PREVIEW_INVENTORY), [expenses, setExpenses] = useState([]);
+  const { role, user } = useAuth();
+  const canManageUsers = !!role?.canManageUsers;
+  const canManageInventory = !!role?.canManageInventory;
+  const [branches, setBranches] = useState([]), [menu, setMenu] = useState([]), [orders, setOrders] = useState([]), [users, setUsers] = useState([]);
+  const [inventory, setInventory] = useState([]), [expenses, setExpenses] = useState([]);
   const [expiryBatches, setExpiryBatches] = useState([]), [expiryAlertDays, setExpiryAlertDays] = useState(15);
   const [transfers, setTransfers] = useState([]);
   const [ready, setReady] = useState(false), [dashboardData,setDashboardData]=useState(null), [hasLiveData, setHasLiveData] = useState(false);
+  const [dataError, setDataError] = useState('');
   const refresh = useCallback(async () => {
     if (!localStorage.getItem('fops_token')) { setHasLiveData(false); setReady(true); return; }
+    setDataError('');
     try {
       const [b,m,o] = await Promise.all([api('/branches'),api('/menu'),api('/orders')]);
       setBranches(b); setMenu(m); setOrders(o);
@@ -27,14 +33,14 @@ export function DataProvider({ children }) {
       } catch { setExpiryBatches([]); }
       try { setTransfers(await api('/transfers')); } catch { setTransfers([]); }
       try { setExpenses(await api('/expenses')); } catch { setExpenses([]); }
-      try { setUsers(await api('/users')); } catch (e) { if (!String(e.message).includes('cannot')) console.warn('User list unavailable:', e.message); }
-    } catch (e) { setHasLiveData(false); console.error('Could not load application data:', e.message); }
+      if (canManageUsers || role?.canManageStaff) { try { setUsers(await api('/users')); } catch { setUsers([]); } } else setUsers([]);
+    } catch (e) { setHasLiveData(false); setBranches([]); setMenu([]); setOrders([]); setDataError(e.message || 'Could not load business records.'); }
     finally { setReady(true); }
-  }, []);
+  }, [canManageUsers, canManageInventory, role?.canManageStaff, user?.id]);
   const loadDashboard=useCallback(async(range)=>{const result=await api(`/dashboard?range=${range}`);setDashboardData(result);return result},[]);
   useEffect(() => { refresh(); window.addEventListener('fops:login', refresh); return () => window.removeEventListener('fops:login', refresh); }, [refresh]);
   const value = {
-    branches, menu, orders, users, inventory, expiryBatches, expiryAlertDays, transfers, expenses, ready, refresh, dashboardData, loadDashboard, hasLiveData,
+    branches, menu, orders, users, inventory, expiryBatches, expiryAlertDays, transfers, expenses, ready, dataError, refresh, dashboardData, loadDashboard, hasLiveData,
     addBranch: async (b) => { const x=await api('/branches',{method:'POST',body:JSON.stringify(b)}); setBranches(p=>[x,...p]); return x; },
     updateBranch: async (id,b) => { const x=await api(`/branches/${id}`,{method:'PUT',body:JSON.stringify({...branches.find(y=>y.id===id),...b})}); setBranches(p=>p.map(y=>y.id===id?x:y)); return x; },
     deleteBranch: async (id) => { await api(`/branches/${id}`,{method:'DELETE'}); setBranches(p=>p.filter(x=>x.id!==id)); },

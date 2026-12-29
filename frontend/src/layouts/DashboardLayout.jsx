@@ -1,3 +1,4 @@
+import { useData } from '../context/DataContext';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/layout/Sidebar';
@@ -7,13 +8,18 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const { pathname } = useLocation();
+  const { ready, dataError, refresh } = useData();
   useEffect(() => setMobileOpen(false), [pathname]);
   return (
     <div className="min-h-screen bg-[#f7f7f2]">
       <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <div className={`transition-all duration-300 ${collapsed ? 'lg:pl-20' : 'lg:pl-64'}`}>
         <Topbar collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)} onOpenMobile={() => setMobileOpen(true)} />
-        <main className="mx-auto max-w-[1500px] p-4 md:p-6"><Outlet /></main>
+        <main className="mx-auto max-w-[1500px] p-4 md:p-6">
+          {!ready ? <p className="text-sm text-slate-500">Loading business records…</p> : dataError
+            ? <div className="card p-4"><p>Could not load business records. {dataError}</p><button className="btn-primary mt-3" onClick={refresh}>Retry</button></div>
+            : <Outlet />}
+        </main>
       </div>
     </div>
   );

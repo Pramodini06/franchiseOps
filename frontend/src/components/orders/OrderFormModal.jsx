@@ -3,6 +3,7 @@ import { Banknote, Building2, CreditCard, Landmark, Minus, Plus, Smartphone, Tra
 import Modal from '../ui/Modal';
 import { Field, Spinner } from '../ui/misc';
 import { useData } from '../../context/DataContext';
+import { api } from '../../api';
 import { useScope } from '../../hooks';
 import { TAX_RATE, calcTotals, fmtINR } from '../../utils/format';
 import { PAYMENT_METHOD_OPTIONS, isOnlineGatewayPayment } from '../../data/payments';
@@ -33,6 +34,8 @@ export default function OrderFormModal({ open, onClose, onSave }) {
   const [f, setF] = useState(EMPTY);
   const [er, setEr] = useState({});
   const [saving, setSaving] = useState(false);
+  const [offerCode, setOfferCode] = useState('');
+  const [offerPreview, setOfferPreview] = useState(null);
 
   useEffect(() => {
     if (open) {
@@ -43,11 +46,13 @@ export default function OrderFormModal({ open, onClose, onSave }) {
       });
       setEr({});
       setSaving(false);
+      setOfferCode('');
+      setOfferPreview(null);
     }
   }, [open]); // eslint-disable-line
 
   const selectedMethodMeta = PAYMENT_METHOD_OPTIONS.find((m) => m.key === f.payment) || PAYMENT_METHOD_OPTIONS[0];
-  const options = useMemo(() => menu.filter((m) => m.available && m.branches.includes(f.branchId)), [menu, f.branchId]);
+  const options = useMemo(() => menu.filter((m) => (m.branchAvailability?.[f.branchId] ?? m.available) && m.branches.includes(f.branchId)), [menu, f.branchId]);
   const resolved = f.lines
     .filter((l) => l.itemId)
     .map((l) => {
@@ -55,7 +60,25 @@ export default function OrderFormModal({ open, onClose, onSave }) {
       return m ? { itemId: m.id, name: m.name, price: m.price, qty: l.qty } : null;
     })
     .filter(Boolean);
-  const totals = calcTotals(resolved);
+  useEffect(() => {
+    let active = true;
+    if (!open || !f.branchId || !f.lines.some((line) => line.itemId)) {
+      setOfferPreview(null);
+      return () => { active = false; };
+    }
+    const timer = setTimeout(() => {
+      api('/offers/applicable', { method: 'POST', body: JSON.stringify({
+        branchId: f.branchId, type: f.type, phone: f.phone,
+        lines: f.lines.filter((line) => line.itemId).map(({ itemId, qty }) => ({ itemId, qty })),
+      }) }).then((result) => { if (active) setOfferPreview(result); })
+        .catch(() => { if (active) setOfferPreview(null); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [open, f.branchId, f.type, f.phone, f.lines]);
+  const baseTotals = calcTotals(resolved);
+  const discount = offerPreview?.applicable.find((offer) => offer.code === offerCode)?.discount || 0;
+  const tax = Math.round((baseTotals.subtotal - discount) * TAX_RATE * 100) / 100;
+  const totals = { ...baseTotals, tax, total: Math.round((baseTotals.subtotal - discount + tax) * 100) / 100 };
   const setLine = (i, patch) => setF({ ...f, lines: f.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
 
   const selectMethod = (key) => {
@@ -87,6 +110,7 @@ export default function OrderFormModal({ open, onClose, onSave }) {
         paymentSubmethod: f.paymentSubmethod,
         collectImmediately: f.payment === 'Pay at Restaurant' && f.paymentSubmethod === 'Cash' ? f.collectImmediately : false,
         lines: resolved,
+        ...(discount > 0 ? { offerCode } : {}),
       });
     } finally {
       setSaving(false);
@@ -239,6 +263,14 @@ export default function OrderFormModal({ open, onClose, onSave }) {
 
         <div className="h-fit rounded-xl bg-slate-50 p-4 lg:col-span-2">
           <h4 className="text-sm font-semibold">Order summary</h4>
+          <div className="mt-3">
+            <Field label="Offer">
+              <select className="input" value={offerCode} onChange={(e) => setOfferCode(e.target.value)}>
+                <option value="">No offer</option>
+                {(offerPreview?.applicable || []).map((offer) => <option key={offer.code} value={offer.code}>{offer.name} ({offer.code})</option>)}
+              </select>
+            </Field>
+          </div>
           <ul className="mt-3 space-y-2 text-sm">
             {resolved.length === 0 && <li className="text-slate-400">No items added yet.</li>}
             {resolved.map((l) => (
@@ -250,6 +282,7 @@ export default function OrderFormModal({ open, onClose, onSave }) {
           </ul>
           <div className="mt-4 space-y-1.5 border-t border-dashed border-slate-300 pt-3 text-sm">
             <p className="flex justify-between text-slate-600"><span>Subtotal</span><span>{fmtINR(totals.subtotal)}</span></p>
+            {discount > 0 && <p className="flex justify-between text-emerald-700"><span>Discount</span><span>−{fmtINR(discount)}</span></p>}
             <p className="flex justify-between text-slate-600"><span>GST ({TAX_RATE * 100}%)</span><span>{fmtINR(totals.tax)}</span></p>
             <p className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold"><span>Total</span><span className="text-brand-700">{fmtINR(totals.total)}</span></p>
           </div>

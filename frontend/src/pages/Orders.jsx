@@ -1,3 +1,4 @@
+import OrderClassificationNotice from '../components/orders/OrderClassificationNotice';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Eye, Plus, Search } from 'lucide-react';
@@ -79,6 +80,7 @@ export default function Orders() {
         type: data.type,
         payment: data.payment,
         lines: data.lines,
+        offerCode: data.offerCode,
       });
       const idemKey = `ord-${created.id}-${Date.now()}`;
       const payRes = await api('/payments/create-order', {
@@ -132,9 +134,10 @@ export default function Orders() {
     }
   };
 
+
   return (
     <>
-      <PageHeader
+      <OrderClassificationNotice /><PageHeader
         title="Order Management"
         subtitle="Track and manage orders across your outlets"
         actions={

@@ -1,3 +1,4 @@
+import { importLegacyBusinessRecords } from '../data/businessRecords';
 import { useEffect, useState } from 'react';
 import { Bell, Building2, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -11,7 +12,7 @@ const readPrefs = (email) => {
 };
 
 export default function Settings() {
-  const { user, role, updateProfile } = useAuth();
+  const { user, role, roleKey, updateProfile } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('profile');
   const [saving, setSaving] = useState(false);
@@ -42,6 +43,16 @@ export default function Settings() {
       <div className="grid gap-6 lg:grid-cols-4">
         <div className="card h-fit p-2">{TABS.map(([k, l, I]) => <button key={k} onClick={() => setTab(k)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${tab === k ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-50'}`}><I size={17} />{l}</button>)}</div>
         <div className="card p-6 lg:col-span-3">
+          {tab === 'profile' && roleKey === 'super_admin' && <div className="mb-5 rounded-lg border border-slate-200 p-3">
+            <p className="font-semibold">Import previous browser records</p>
+            <p className="mb-3 text-xs text-slate-500">Copy saved workflow records from this browser into the shared database. Existing shared records are kept.</p>
+            <button className="btn-ghost" disabled={saving} onClick={async () => {
+              setSaving(true);
+              try { const count = await importLegacyBusinessRecords(); toast.success(count + ' records imported. Reopen the relevant pages to see them.'); }
+              catch (error) { toast.error('Import could not finish: ' + error.message); }
+              finally { setSaving(false); }
+            }}>Import records</button>
+          </div>}
           {tab === 'profile' && <div className="space-y-5">
             <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Your name, email and phone number update on the account used to sign in.</p>
             <div className="flex items-center gap-4"><span className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-600 text-xl font-bold text-white">{user.name.split(' ').map((s) => s[0]).join('')}</span><div><p className="font-semibold">{user.name}</p><p className="text-sm text-slate-500">{user.title}</p><span className="mt-1 inline-block rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">{role.label}</span></div></div>

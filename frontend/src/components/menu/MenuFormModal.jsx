@@ -16,7 +16,7 @@ export default function MenuFormModal({ open, item, onClose, onSave }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const toggleBranch = (id) => setF({ ...f, branches: f.branches.includes(id) ? f.branches.filter((x) => x !== id) : [...f.branches, id] });
 
-  const submit = () => {
+  const submit = async () => {
     const e = {};
     if (!f.name.trim()) e.name = 'Item name is required';
     if (!f.description.trim()) e.description = 'Add a short description';
@@ -25,7 +25,7 @@ export default function MenuFormModal({ open, item, onClose, onSave }) {
     setEr(e);
     if (Object.keys(e).length) return;
     setSaving(true);
-    setTimeout(() => onSave({ ...f, name: f.name.trim(), price: Number(f.price) }), 500);
+    try { await onSave({ ...f, name: f.name.trim(), price: Number(f.price) }); } finally { setSaving(false); }
   };
 
   return (
