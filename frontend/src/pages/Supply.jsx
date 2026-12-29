@@ -1,3 +1,4 @@
+import RecipeManagement from './RecipeManagement';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ClipboardList, Plus, Receipt, Truck, Utensils } from 'lucide-react';
@@ -28,6 +29,7 @@ export default function Supply() {
   const [loadError, setLoadError] = useState('');
 
   const load = useCallback(async () => {
+    if (!role.canManageInventory) return;
     setLoadError('');
     try {
       const [recipes, suppliers, purchases, expenses, feedback] = await Promise.all([
@@ -35,7 +37,7 @@ export default function Supply() {
       ]);
       setRecords({ recipes, suppliers, purchases, expenses, feedback });
     } catch (error) { setLoadError(error.message || 'Could not load operations data.'); }
-  }, []);
+  }, [role.canManageInventory]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { const requested = searchParams.get('tab'); if (TABS.some(([key]) => key === requested)) setTab(requested); }, [searchParams]);
 
@@ -77,6 +79,7 @@ export default function Supply() {
     catch (error) { toast.error(error.message || 'Could not receive this purchase.'); }
   };
 
+  if (tab === 'recipes' || !role.canManageInventory) return <RecipeManagement />;
   const title = TABS.find(([key]) => key === tab)?.[1] || 'Operations';
   const entries = records[tab] || [];
   return <>

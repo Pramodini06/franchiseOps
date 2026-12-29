@@ -26,9 +26,11 @@ export function useOutside(onClose) {
 }
 // Branches visible to the current demo role.
 export function useScope() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const { branches } = useData();
-  const scopeBranches = role.scope === 'all' ? branches : branches.filter((b) => role.scope.includes(b.id));
+  const scopeBranches = role.scope === 'all' ? branches : role.scope === 'assigned'
+    ? branches
+    : branches.filter(b => b.id === user?.branchId);
   return { scopeBranches, ids: scopeBranches.map((b) => b.id) };
 }
 
